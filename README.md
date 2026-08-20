@@ -5,7 +5,7 @@ A REST API for personal budgeting: accounts, transactions, categories, budgets, 
 ## Stack
 
 - Node.js + Express + TypeScript
-- PostgreSQL via Prisma ORM
+- PostgreSQL via Prisma ORM, hosted on [Supabase](https://supabase.com)
 - JWT auth (jsonwebtoken + bcrypt)
 - Zod for request validation
 
@@ -13,12 +13,21 @@ A REST API for personal budgeting: accounts, transactions, categories, budgets, 
 
 ```bash
 npm install
-cp .env.example .env   # fill in DATABASE_URL and JWT_SECRET
+cp .env.example .env   # fill in DATABASE_URL, DIRECT_URL, and JWT_SECRET
 npm run prisma:migrate
 npm run dev
 ```
 
 The API listens on `PORT` (default `3000`) and is mounted under `/api/v1`.
+
+### Database (Supabase)
+
+Supabase's database is plain PostgreSQL, so Prisma connects to it exactly as it would to any other Postgres instance — only the connection string changes. In your Supabase project, go to **Settings → Database → Connection string** and set two env vars:
+
+- `DATABASE_URL` — the **pooled** connection (port `6543`, `pgbouncer=true`). Used by the running app.
+- `DIRECT_URL` — the **direct** connection (port `5432`). Used only by `prisma migrate` (the pooler doesn't support the transactions Prisma Migrate needs).
+
+Both are wired up in `prisma/schema.prisma`. See `.env.example` for the exact format.
 
 ## Project structure
 
