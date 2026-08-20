@@ -3,6 +3,7 @@ import { z } from "zod";
 export const parseStatementSchema = z.object({
   body: z.object({
     accountId: z.string().uuid(),
+    method: z.enum(["auto", "claude", "local"]).optional(),
   }),
   params: z.object({}).optional(),
   query: z.object({}).optional(),

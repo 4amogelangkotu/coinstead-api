@@ -8,16 +8,18 @@ A REST API for personal budgeting: accounts, transactions, categories, budgets, 
 - PostgreSQL via Prisma ORM, hosted on [Supabase](https://supabase.com)
 - JWT auth (jsonwebtoken + bcrypt)
 - Zod for request validation
-- Claude API (`@anthropic-ai/sdk`) for PDF statement extraction
+- PDF statement import: local heuristic parser (`pdf-parse`, no external calls) with an optional Claude API (`@anthropic-ai/sdk`) upgrade path
 
 ## Getting started
 
 ```bash
 npm install
-cp .env.example .env   # fill in DATABASE_URL, DIRECT_URL, JWT_SECRET, and (optionally) ANTHROPIC_API_KEY
+cp .env.example .env   # fill in DATABASE_URL, DIRECT_URL, and JWT_SECRET
 npm run prisma:migrate
 npm run dev
 ```
+
+`ANTHROPIC_API_KEY` is optional — statement import works without it using the local parser (see below).
 
 The API listens on `PORT` (default `3000`) and is mounted under `/api/v1`.
 
@@ -62,18 +64,23 @@ Authorization: Bearer <token>
 | Budgets | `GET/POST /api/v1/budgets` (includes spend progress), `GET/PATCH/DELETE /api/v1/budgets/:id` |
 | Recurring transactions | `GET/POST /api/v1/recurring-transactions`, `GET/PATCH/DELETE /api/v1/recurring-transactions/:id`, `POST /api/v1/recurring-transactions/run` |
 | Reports | `GET /api/v1/reports/spend-by-category`, `GET /api/v1/reports/monthly-summary`, `GET /api/v1/reports/net-worth` |
-| Statement imports | `POST /api/v1/statement-imports/parse` (multipart PDF upload, preview only), `POST /api/v1/statement-imports/commit` (creates the reviewed transactions) |
+| Statement imports | `GET /api/v1/statement-imports/capabilities`, `POST /api/v1/statement-imports/parse` (multipart PDF upload, preview only), `POST /api/v1/statement-imports/commit` (creates the reviewed transactions) |
 
 `POST /api/v1/recurring-transactions/run` materializes any due recurring transactions into real transactions and advances their next run date — call it from a scheduled job (e.g. a daily cron).
 
 ### Statement import (PDF → transactions)
 
-Requires `ANTHROPIC_API_KEY` in `.env` (get one at [console.anthropic.com](https://console.anthropic.com)).
+Two extraction methods, selected per request via the `method` field (`"auto"` | `"claude"` | `"local"`, default `"auto"`):
 
-1. `POST /statement-imports/parse` — multipart form with `accountId` and a PDF `file` (max 15MB). The PDF is sent to Claude (`claude-opus-5`), which extracts each transaction (date, description, amount, INCOME/EXPENSE) and suggests a category from your existing ones where it fits. The response is a **preview only** — nothing is saved. Each row is flagged `isDuplicate: true` if an existing transaction on the same account matches by date + amount + type.
-2. `POST /statement-imports/commit` — takes `accountId` and the (client-reviewed/edited) `transactions` array and creates them in a single transaction, updating the account balance.
+- **`local`** (default when `ANTHROPIC_API_KEY` is unset) — `src/modules/statement-imports/local-parser.ts` extracts text with `pdf-parse` and matches transaction lines with regex against common date formats (`DD/MM/YYYY`, `YYYY-MM-DD`, `DD Mon YYYY`) and amounts (requires 2 decimal places). If a line has two money-like values, the last is treated as a running balance column and skipped. Category suggestions are a plain case-insensitive substring match against your existing category names. **Nothing leaves your server.** This is a best-effort heuristic — statement layouts vary a lot, so extraction quality depends on the source PDF.
+- **`claude`** — sends the PDF to Claude (`claude-opus-5`) for extraction with real language understanding, including smarter category matching. Requires `ANTHROPIC_API_KEY` in `.env` (get one at [console.anthropic.com](https://console.anthropic.com)); requesting it without a key configured returns `400`. The statement content is sent to Anthropic's API — be mindful of this for sensitive financial documents.
+- **`auto`** — uses `claude` if `ANTHROPIC_API_KEY` is configured, otherwise falls back to `local`.
 
-The statement content is sent to Anthropic's API for processing — be mindful of this for sensitive financial documents.
+Flow:
+
+1. `GET /statement-imports/capabilities` — returns `{ aiAvailable: boolean }` so a client can decide whether to offer the Claude option.
+2. `POST /statement-imports/parse` — multipart form with `accountId`, optional `method`, and a PDF `file` (max 15MB). Response is a **preview only** (includes which `method` actually ran) — nothing is saved. Each row is flagged `isDuplicate: true` if an existing transaction on the same account matches by date + amount + type.
+3. `POST /statement-imports/commit` — takes `accountId` and the (client-reviewed/edited) `transactions` array and creates them in a single transaction, updating the account balance.
 
 ## Roadmap ideas
 

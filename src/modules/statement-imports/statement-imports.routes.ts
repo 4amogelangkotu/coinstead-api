@@ -4,7 +4,11 @@ import { asyncHandler } from "../../utils/asyncHandler";
 import { validate } from "../../middleware/validate";
 import { ApiError } from "../../utils/ApiError";
 import { commitStatementImportSchema, parseStatementSchema } from "./statement-imports.schema";
-import { commitStatementImportHandler, parseStatementHandler } from "./statement-imports.controller";
+import {
+  commitStatementImportHandler,
+  getCapabilitiesHandler,
+  parseStatementHandler,
+} from "./statement-imports.controller";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -19,6 +23,8 @@ const upload = multer({
 });
 
 export const statementImportsRouter = Router();
+
+statementImportsRouter.get("/capabilities", asyncHandler(getCapabilitiesHandler));
 
 statementImportsRouter.post(
   "/parse",

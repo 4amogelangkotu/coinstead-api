@@ -2,12 +2,17 @@ import { Request, Response } from "express";
 import { ApiError } from "../../utils/ApiError";
 import * as statementImportsService from "./statement-imports.service";
 
+export async function getCapabilitiesHandler(_req: Request, res: Response) {
+  res.json({ aiAvailable: statementImportsService.isClaudeAvailable() });
+}
+
 export async function parseStatementHandler(req: Request, res: Response) {
   if (!req.file) {
     throw new ApiError(400, "PDF file is required (multipart field name: file)");
   }
 
-  const result = await statementImportsService.parseStatement(req.user!.sub, req.body.accountId, req.file.buffer);
+  const { accountId, method } = req.body;
+  const result = await statementImportsService.parseStatement(req.user!.sub, accountId, req.file.buffer, method);
   res.json(result);
 }
 

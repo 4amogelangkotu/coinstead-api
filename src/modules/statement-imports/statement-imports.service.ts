@@ -2,7 +2,15 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod/v4";
 import { getAnthropicClient } from "../../config/anthropic";
 import { prisma } from "../../config/db";
+import { env } from "../../config/env";
 import { ApiError } from "../../utils/ApiError";
+import { extractTransactionsLocally } from "./local-parser";
+
+export type StatementParseMethod = "auto" | "claude" | "local";
+
+export function isClaudeAvailable(): boolean {
+  return Boolean(env.anthropicApiKey);
+}
 
 const ExtractedTransactionSchema = z.object({
   date: z.string().describe("Transaction date in YYYY-MM-DD format"),
@@ -18,6 +26,14 @@ const ExtractedTransactionSchema = z.object({
 const StatementExtractionSchema = z.object({
   transactions: z.array(ExtractedTransactionSchema),
 });
+
+interface RawExtractedTransaction {
+  date: string;
+  description: string;
+  amount: number;
+  type: "INCOME" | "EXPENSE";
+  suggestedCategory: string | null;
+}
 
 export interface StatementTransactionPreview {
   date: string;
@@ -37,17 +53,7 @@ function toIsoDate(yyyyMmDd: string): string {
   return date.toISOString();
 }
 
-export async function parseStatement(
-  userId: string,
-  accountId: string,
-  pdfBuffer: Buffer
-): Promise<{ accountId: string; transactions: StatementTransactionPreview[] }> {
-  const account = await prisma.account.findFirst({ where: { id: accountId, userId } });
-  if (!account) throw new ApiError(404, "Account not found");
-
-  const categories = await prisma.category.findMany({ where: { userId } });
-  const categoryNames = categories.map((c) => c.name);
-
+async function extractWithClaude(pdfBuffer: Buffer, categoryNames: string[]): Promise<RawExtractedTransaction[]> {
   const client = getAnthropicClient();
   const base64Pdf = pdfBuffer.toString("base64");
 
@@ -82,7 +88,57 @@ export async function parseStatement(
     throw new ApiError(422, "Could not extract transactions from this statement");
   }
 
-  const extracted = response.parsed_output.transactions;
+  return response.parsed_output.transactions;
+}
+
+function suggestCategoryLocally(description: string, categoryNames: string[]): string | null {
+  const lowerDescription = description.toLowerCase();
+  return categoryNames.find((name) => lowerDescription.includes(name.toLowerCase())) ?? null;
+}
+
+async function extractLocally(pdfBuffer: Buffer, categoryNames: string[]): Promise<RawExtractedTransaction[]> {
+  const extracted = await extractTransactionsLocally(pdfBuffer);
+  if (extracted.length === 0) {
+    throw new ApiError(
+      422,
+      "The local parser could not find any transaction lines in this statement. It relies on common date/amount patterns and may not support this statement's layout — try the AI-assisted parser if available."
+    );
+  }
+
+  return extracted.map((t) => ({
+    ...t,
+    suggestedCategory: suggestCategoryLocally(t.description, categoryNames),
+  }));
+}
+
+export async function parseStatement(
+  userId: string,
+  accountId: string,
+  pdfBuffer: Buffer,
+  method: StatementParseMethod = "auto"
+): Promise<{ accountId: string; method: "claude" | "local"; transactions: StatementTransactionPreview[] }> {
+  const account = await prisma.account.findFirst({ where: { id: accountId, userId } });
+  if (!account) throw new ApiError(404, "Account not found");
+
+  if (method === "claude" && !isClaudeAvailable()) {
+    throw new ApiError(400, "AI-assisted parsing was requested but ANTHROPIC_API_KEY is not configured on the server");
+  }
+
+  let methodUsed: "claude" | "local";
+  if (method === "local") {
+    methodUsed = "local";
+  } else if (method === "claude") {
+    methodUsed = "claude";
+  } else {
+    methodUsed = isClaudeAvailable() ? "claude" : "local";
+  }
+
+  const categories = await prisma.category.findMany({ where: { userId } });
+  const categoryNames = categories.map((c) => c.name);
+
+  const extracted =
+    methodUsed === "claude" ? await extractWithClaude(pdfBuffer, categoryNames) : await extractLocally(pdfBuffer, categoryNames);
+
   if (extracted.length === 0) {
     throw new ApiError(422, "No transactions were found in this statement");
   }
@@ -119,7 +175,7 @@ export async function parseStatement(
     };
   });
 
-  return { accountId, transactions: preview };
+  return { accountId, method: methodUsed, transactions: preview };
 }
 
 interface CommitTransactionInput {
