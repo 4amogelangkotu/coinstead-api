@@ -1,0 +1,45 @@
+import { z } from "zod";
+
+const transactionTypes = ["INCOME", "EXPENSE", "TRANSFER"] as const;
+
+export const listTransactionsSchema = z.object({
+  body: z.object({}).optional(),
+  params: z.object({}).optional(),
+  query: z.object({
+    accountId: z.string().uuid().optional(),
+    categoryId: z.string().uuid().optional(),
+    from: z.string().datetime().optional(),
+    to: z.string().datetime().optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).max(100).optional(),
+  }),
+});
+
+export const createTransactionSchema = z.object({
+  body: z.object({
+    accountId: z.string().uuid(),
+    categoryId: z.string().uuid().optional(),
+    type: z.enum(transactionTypes),
+    amount: z.number().positive(),
+    description: z.string().optional(),
+    date: z.string().datetime().optional(),
+  }),
+  params: z.object({}).optional(),
+  query: z.object({}).optional(),
+});
+
+export const updateTransactionSchema = z.object({
+  body: z.object({
+    categoryId: z.string().uuid().nullable().optional(),
+    description: z.string().optional(),
+    date: z.string().datetime().optional(),
+  }),
+  params: z.object({ id: z.string().uuid() }),
+  query: z.object({}).optional(),
+});
+
+export const idParamSchema = z.object({
+  body: z.object({}).optional(),
+  params: z.object({ id: z.string().uuid() }),
+  query: z.object({}).optional(),
+});
