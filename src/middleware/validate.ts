@@ -10,6 +10,7 @@ export function validate(schema: AnyZodObject) {
     });
     req.body = parsed.body ?? req.body;
     req.params = parsed.params ?? req.params;
+    Object.assign(req.query, parsed.query);
     next();
   };
 }
