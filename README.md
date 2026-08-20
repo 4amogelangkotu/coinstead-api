@@ -8,12 +8,13 @@ A REST API for personal budgeting: accounts, transactions, categories, budgets, 
 - PostgreSQL via Prisma ORM, hosted on [Supabase](https://supabase.com)
 - JWT auth (jsonwebtoken + bcrypt)
 - Zod for request validation
+- Claude API (`@anthropic-ai/sdk`) for PDF statement extraction
 
 ## Getting started
 
 ```bash
 npm install
-cp .env.example .env   # fill in DATABASE_URL, DIRECT_URL, and JWT_SECRET
+cp .env.example .env   # fill in DATABASE_URL, DIRECT_URL, JWT_SECRET, and (optionally) ANTHROPIC_API_KEY
 npm run prisma:migrate
 npm run dev
 ```
@@ -61,8 +62,18 @@ Authorization: Bearer <token>
 | Budgets | `GET/POST /api/v1/budgets` (includes spend progress), `GET/PATCH/DELETE /api/v1/budgets/:id` |
 | Recurring transactions | `GET/POST /api/v1/recurring-transactions`, `GET/PATCH/DELETE /api/v1/recurring-transactions/:id`, `POST /api/v1/recurring-transactions/run` |
 | Reports | `GET /api/v1/reports/spend-by-category`, `GET /api/v1/reports/monthly-summary`, `GET /api/v1/reports/net-worth` |
+| Statement imports | `POST /api/v1/statement-imports/parse` (multipart PDF upload, preview only), `POST /api/v1/statement-imports/commit` (creates the reviewed transactions) |
 
 `POST /api/v1/recurring-transactions/run` materializes any due recurring transactions into real transactions and advances their next run date — call it from a scheduled job (e.g. a daily cron).
+
+### Statement import (PDF → transactions)
+
+Requires `ANTHROPIC_API_KEY` in `.env` (get one at [console.anthropic.com](https://console.anthropic.com)).
+
+1. `POST /statement-imports/parse` — multipart form with `accountId` and a PDF `file` (max 15MB). The PDF is sent to Claude (`claude-opus-5`), which extracts each transaction (date, description, amount, INCOME/EXPENSE) and suggests a category from your existing ones where it fits. The response is a **preview only** — nothing is saved. Each row is flagged `isDuplicate: true` if an existing transaction on the same account matches by date + amount + type.
+2. `POST /statement-imports/commit` — takes `accountId` and the (client-reviewed/edited) `transactions` array and creates them in a single transaction, updating the account balance.
+
+The statement content is sent to Anthropic's API for processing — be mindful of this for sensitive financial documents.
 
 ## Roadmap ideas
 

@@ -13,4 +13,5 @@ export const env = {
   databaseUrl: required("DATABASE_URL"),
   jwtSecret: required("JWT_SECRET"),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "1d",
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY,
 };

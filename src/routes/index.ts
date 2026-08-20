@@ -8,6 +8,7 @@ import { transactionsRouter } from "../modules/transactions/transactions.routes"
 import { budgetsRouter } from "../modules/budgets/budgets.routes";
 import { recurringRouter } from "../modules/recurring/recurring.routes";
 import { reportsRouter } from "../modules/reports/reports.routes";
+import { statementImportsRouter } from "../modules/statement-imports/statement-imports.routes";
 
 export const apiRouter = Router();
 
@@ -19,3 +20,4 @@ apiRouter.use("/transactions", requireAuth, transactionsRouter);
 apiRouter.use("/budgets", requireAuth, budgetsRouter);
 apiRouter.use("/recurring-transactions", requireAuth, recurringRouter);
 apiRouter.use("/reports", requireAuth, reportsRouter);
+apiRouter.use("/statement-imports", requireAuth, statementImportsRouter);

@@ -1,0 +1,26 @@
+import { z } from "zod";
+
+export const parseStatementSchema = z.object({
+  body: z.object({
+    accountId: z.string().uuid(),
+  }),
+  params: z.object({}).optional(),
+  query: z.object({}).optional(),
+});
+
+const importTransactionSchema = z.object({
+  date: z.string().datetime(),
+  description: z.string().optional(),
+  amount: z.number().positive(),
+  type: z.enum(["INCOME", "EXPENSE"]),
+  categoryId: z.string().uuid().nullable().optional(),
+});
+
+export const commitStatementImportSchema = z.object({
+  body: z.object({
+    accountId: z.string().uuid(),
+    transactions: z.array(importTransactionSchema).min(1),
+  }),
+  params: z.object({}).optional(),
+  query: z.object({}).optional(),
+});
