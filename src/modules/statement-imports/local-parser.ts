@@ -1,4 +1,4 @@
-import { PDFParse } from "pdf-parse";
+import { extractText, getDocumentProxy } from "unpdf";
 
 export interface LocalExtractedTransaction {
   date: string; // YYYY-MM-DD
@@ -75,14 +75,8 @@ function parseMoney(token: string): number {
 }
 
 export async function extractTransactionsLocally(pdfBuffer: Buffer): Promise<LocalExtractedTransaction[]> {
-  const parser = new PDFParse({ data: pdfBuffer });
-  let text: string;
-  try {
-    const result = await parser.getText();
-    text = result.text;
-  } finally {
-    await parser.destroy();
-  }
+  const pdf = await getDocumentProxy(new Uint8Array(pdfBuffer));
+  const { text } = await extractText(pdf, { mergePages: true });
 
   const transactions: LocalExtractedTransaction[] = [];
 

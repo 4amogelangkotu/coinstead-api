@@ -8,7 +8,8 @@ A REST API for personal budgeting: accounts, transactions, categories, budgets, 
 - PostgreSQL via Prisma ORM, hosted on [Supabase](https://supabase.com)
 - JWT auth (jsonwebtoken + bcrypt)
 - Zod for request validation
-- PDF statement import: local heuristic parser (`pdf-parse`, no external calls) with an optional Claude API (`@anthropic-ai/sdk`) upgrade path
+- PDF statement import: local heuristic parser (`unpdf`, no external calls) with an optional Claude API (`@anthropic-ai/sdk`) upgrade path
+- Deployed on [Vercel](https://vercel.com) as a Node.js Function (Express detected automatically)
 
 ## Getting started
 
@@ -72,15 +73,21 @@ Authorization: Bearer <token>
 
 Two extraction methods, selected per request via the `method` field (`"auto"` | `"claude"` | `"local"`, default `"auto"`):
 
-- **`local`** (default when `ANTHROPIC_API_KEY` is unset) — `src/modules/statement-imports/local-parser.ts` extracts text with `pdf-parse` and matches transaction lines with regex against common date formats (`DD/MM/YYYY`, `YYYY-MM-DD`, `DD Mon YYYY`) and amounts (requires 2 decimal places). If a line has two money-like values, the last is treated as a running balance column and skipped. Category suggestions are a plain case-insensitive substring match against your existing category names. **Nothing leaves your server.** This is a best-effort heuristic — statement layouts vary a lot, so extraction quality depends on the source PDF.
+- **`local`** (default when `ANTHROPIC_API_KEY` is unset) — `src/modules/statement-imports/local-parser.ts` extracts text with `unpdf` (chosen specifically because it has zero dependencies and works in serverless/edge runtimes — `pdf-parse`, tried first, pulls in `pdfjs-dist`'s canvas/`DOMMatrix` polyfills that crash on Vercel's Node runtime) and matches transaction lines with regex against common date formats (`DD/MM/YYYY`, `YYYY-MM-DD`, `DD Mon YYYY`) and amounts (requires 2 decimal places). If a line has two money-like values, the last is treated as a running balance column and skipped. Category suggestions are a plain case-insensitive substring match against your existing category names. **Nothing leaves your server.** This is a best-effort heuristic — statement layouts vary a lot, so extraction quality depends on the source PDF.
 - **`claude`** — sends the PDF to Claude (`claude-opus-5`) for extraction with real language understanding, including smarter category matching. Requires `ANTHROPIC_API_KEY` in `.env` (get one at [console.anthropic.com](https://console.anthropic.com)); requesting it without a key configured returns `400`. The statement content is sent to Anthropic's API — be mindful of this for sensitive financial documents.
 - **`auto`** — uses `claude` if `ANTHROPIC_API_KEY` is configured, otherwise falls back to `local`.
 
 Flow:
 
 1. `GET /statement-imports/capabilities` — returns `{ aiAvailable: boolean }` so a client can decide whether to offer the Claude option.
-2. `POST /statement-imports/parse` — multipart form with `accountId`, optional `method`, and a PDF `file` (max 15MB). Response is a **preview only** (includes which `method` actually ran) — nothing is saved. Each row is flagged `isDuplicate: true` if an existing transaction on the same account matches by date + amount + type.
+2. `POST /statement-imports/parse` — multipart form with `accountId`, optional `method`, and a PDF `file` (max 4MB — kept under Vercel's 4.5MB request body limit; raise it if self-hosting elsewhere). Response is a **preview only** (includes which `method` actually ran) — nothing is saved. Each row is flagged `isDuplicate: true` if an existing transaction on the same account matches by date + amount + type.
 3. `POST /statement-imports/commit` — takes `accountId` and the (client-reviewed/edited) `transactions` array and creates them in a single transaction, updating the account balance.
+
+## Deployment
+
+Live at `https://personal-budgeting-api.vercel.app`, deployed via `vercel --prod` (Vercel auto-detects Express and deploys `src/app.ts` — which has both a named and default export — as a single Node.js Function; no `vercel.json` rewrites needed). `vercel.json` only sets `maxDuration: 60` in case Claude-assisted parsing runs long. Production env vars (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`) are set via `vercel env add`; `ANTHROPIC_API_KEY` is left unset, same as local, so it runs on the local parser only. `package.json`'s `postinstall` runs `prisma generate` so the client exists before the function bundles.
+
+The GitHub repo isn't connected for auto-deploy-on-push (Vercel couldn't access it during `vercel link` — likely needs the GitHub App authorized for this repo via the Vercel dashboard). Until then, redeploy manually with `vercel --prod` after pushing.
 
 ## Roadmap ideas
 

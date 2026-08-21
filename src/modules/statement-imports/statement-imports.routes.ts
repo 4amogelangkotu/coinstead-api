@@ -10,9 +10,11 @@ import {
   parseStatementHandler,
 } from "./statement-imports.controller";
 
+// Vercel serverless functions hard-cap the total request body at 4.5MB, so this
+// stays under that with headroom for multipart overhead and the other fields.
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: { fileSize: 4 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype !== "application/pdf") {
       cb(new ApiError(400, "Only PDF files are supported"));
