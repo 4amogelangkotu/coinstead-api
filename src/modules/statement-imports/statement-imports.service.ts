@@ -317,28 +317,24 @@ export async function commitStatementImport(userId: string, accountId: string, t
     resolvedCategoryIdByName.set(key, category.id);
   }
 
+  // A single batched insert instead of one tx.transaction.create() per row — the
+  // per-row loop was itself enough to trip Prisma's default 5s interactive
+  // transaction timeout on larger statements (tens of rows), independent of the
+  // category-resolution cost already pulled out above.
   const created = await prisma.$transaction(async (tx) => {
-    const rows = [];
-    let balanceDelta = 0;
+    const rows = await tx.transaction.createManyAndReturn({
+      data: transactions.map((t) => ({
+        userId,
+        accountId,
+        categoryId: t.categoryId ?? (t.categoryName ? resolvedCategoryIdByName.get(t.categoryName.toLowerCase()) : undefined),
+        type: t.type,
+        amount: t.amount,
+        description: t.description,
+        date: new Date(t.date),
+      })),
+    });
 
-    for (const t of transactions) {
-      const categoryId = t.categoryId ?? (t.categoryName ? resolvedCategoryIdByName.get(t.categoryName.toLowerCase()) : undefined);
-
-      const row = await tx.transaction.create({
-        data: {
-          userId,
-          accountId,
-          categoryId,
-          type: t.type,
-          amount: t.amount,
-          description: t.description,
-          date: new Date(t.date),
-        },
-      });
-      rows.push(row);
-      balanceDelta += t.type === "EXPENSE" ? -t.amount : t.amount;
-    }
-
+    const balanceDelta = transactions.reduce((sum, t) => sum + (t.type === "EXPENSE" ? -t.amount : t.amount), 0);
     await tx.account.update({ where: { id: accountId }, data: { balance: { increment: balanceDelta } } });
 
     return rows;

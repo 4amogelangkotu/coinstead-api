@@ -62,7 +62,34 @@ function findColumn(headerRow: string[], aliases: string[]): number {
   return headerRow.findIndex((h) => aliases.includes(h));
 }
 
-function parseCellDate(value: string): string | null {
+const SLASH_DATE_PATTERN = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/;
+
+// A two-number date like "8/1/2026" is genuinely ambiguous (day-month-year vs
+// month-day-year) — it can't be resolved per row. Scan every date in the column
+// first: if any row is only valid under one order (e.g. "7/25" can't be a month),
+// that proves the file's convention and it's applied to every row. Falls back to
+// day-month-year (the more common non-US convention) only when nothing disambiguates.
+function detectSlashDateOrder(dateCells: string[]): "DMY" | "MDY" {
+  let dmyPossible = true;
+  let mdyPossible = true;
+
+  for (const cell of dateCells) {
+    const match = SLASH_DATE_PATTERN.exec(cell.trim());
+    if (!match) continue;
+
+    const a = Number(match[1]);
+    const b = Number(match[2]);
+
+    if (!(a >= 1 && a <= 31 && b >= 1 && b <= 12)) dmyPossible = false;
+    if (!(a >= 1 && a <= 12 && b >= 1 && b <= 31)) mdyPossible = false;
+  }
+
+  if (dmyPossible && !mdyPossible) return "DMY";
+  if (mdyPossible && !dmyPossible) return "MDY";
+  return "DMY";
+}
+
+function parseCellDate(value: string, slashOrder: "DMY" | "MDY"): string | null {
   const str = value.trim();
   if (!str) return null;
 
@@ -77,10 +104,12 @@ function parseCellDate(value: string): string | null {
     }
   }
 
-  const numeric = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/.exec(str);
+  const numeric = SLASH_DATE_PATTERN.exec(str);
   if (numeric) {
-    const day = Number(numeric[1]);
-    const month = Number(numeric[2]);
+    const first = Number(numeric[1]);
+    const second = Number(numeric[2]);
+    const day = slashOrder === "DMY" ? first : second;
+    const month = slashOrder === "DMY" ? second : first;
     let year = Number(numeric[3]);
     if (year < 100) year += 2000;
     if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
@@ -127,13 +156,15 @@ export function extractTransactionsFromCsv(csvText: string): LocalExtractedTrans
     return [];
   }
 
+  const slashOrder = detectSlashDateOrder(rows.slice(1).map((row) => row[dateCol] ?? ""));
+
   const transactions: LocalExtractedTransaction[] = [];
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
     if (row.every((c) => c === "")) continue;
 
-    const date = parseCellDate(row[dateCol] ?? "");
+    const date = parseCellDate(row[dateCol] ?? "", slashOrder);
     const description = (row[descCol] ?? "").trim();
     if (!date || !description) continue;
 
