@@ -41,6 +41,7 @@
           "id": { "type": "string", "format": "uuid" },
           "email": { "type": "string", "format": "email" },
           "name": { "type": "string" },
+          "currency": { "type": "string", "example": "ZAR" },
           "createdAt": { "type": "string", "format": "date-time" }
         }
       },
@@ -307,6 +308,81 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+      },
+      "patch": {
+        "tags": ["Users"],
+        "summary": "Update the current user's profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "currency": { "type": "string", "enum": ["ZAR", "USD", "EUR", "GBP", "AUD", "CAD", "NGN", "KES", "INR", "JPY"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/users/me/change-password": {
+      "post": {
+        "tags": ["Users"],
+        "summary": "Change the current user's password",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["currentPassword", "newPassword"],
+                "properties": {
+                  "currentPassword": { "type": "string" },
+                  "newPassword": { "type": "string", "minLength": 8 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": { "description": "Password changed" },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "description": "Current password is incorrect", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/users/me/export": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Export all of the current user's data",
+        "description": "Returns every account, category, transaction, budget, and recurring transaction as a single downloadable JSON document.",
+        "responses": {
+          "200": {
+            "description": "Full data export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "exportedAt": { "type": "string", "format": "date-time" },
+                    "user": { "$ref": "#/components/schemas/User" },
+                    "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } },
+                    "categories": { "type": "array", "items": { "$ref": "#/components/schemas/Category" } },
+                    "transactions": { "type": "array", "items": { "$ref": "#/components/schemas/Transaction" } },
+                    "budgets": { "type": "array", "items": { "$ref": "#/components/schemas/Budget" } },
+                    "recurringTransactions": { "type": "array", "items": { "$ref": "#/components/schemas/RecurringTransaction" } }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },

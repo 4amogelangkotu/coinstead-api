@@ -45,6 +45,7 @@ model User {
   email        String   @unique
   passwordHash String
   name         String
+  currency     String   @default("ZAR")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
