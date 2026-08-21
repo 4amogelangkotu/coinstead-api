@@ -11,15 +11,23 @@ function signToken(userId: string, email: string) {
   return jwt.sign({ sub: userId, email }, env.jwtSecret, options);
 }
 
+// Email uniqueness needs to be case-insensitive (mail providers are, users expect it,
+// and mobile keyboards auto-capitalize) — normalize before every lookup/write so
+// "Name@x.com" and "name@x.com" always resolve to the same account.
+function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 export async function register(email: string, password: string, name: string) {
-  const existing = await prisma.user.findUnique({ where: { email } });
+  const normalizedEmail = normalizeEmail(email);
+  const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) {
     throw new ApiError(409, "An account with this email already exists");
   }
 
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
   const user = await prisma.user.create({
-    data: { email, passwordHash, name },
+    data: { email: normalizedEmail, passwordHash, name },
   });
 
   const token = signToken(user.id, user.email);
@@ -27,7 +35,7 @@ export async function register(email: string, password: string, name: string) {
 }
 
 export async function login(email: string, password: string) {
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await prisma.user.findUnique({ where: { email: normalizeEmail(email) } });
   if (!user) {
     throw new ApiError(401, "Invalid email or password");
   }
