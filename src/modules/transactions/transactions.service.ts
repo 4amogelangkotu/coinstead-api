@@ -8,7 +8,16 @@ function balanceDelta(type: string, amount: number) {
 
 export async function listTransactions(
   userId: string,
-  filters: { accountId?: string; categoryId?: string; from?: string; to?: string; page?: number; pageSize?: number }
+  filters: {
+    accountId?: string;
+    categoryId?: string;
+    type?: string;
+    search?: string;
+    from?: string;
+    to?: string;
+    page?: number;
+    pageSize?: number;
+  }
 ) {
   const page = filters.page ?? 1;
   const pageSize = filters.pageSize ?? 25;
@@ -17,6 +26,8 @@ export async function listTransactions(
     userId,
     accountId: filters.accountId,
     categoryId: filters.categoryId,
+    type: filters.type as never,
+    description: filters.search ? { contains: filters.search, mode: "insensitive" } : undefined,
     date: {
       gte: filters.from ? new Date(filters.from) : undefined,
       lte: filters.to ? new Date(filters.to) : undefined,

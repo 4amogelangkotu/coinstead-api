@@ -8,6 +8,8 @@ export const listTransactionsSchema = z.object({
   query: z.object({
     accountId: z.string().uuid().optional(),
     categoryId: z.string().uuid().optional(),
+    type: z.enum(transactionTypes).optional(),
+    search: z.string().trim().min(1).optional(),
     from: z.string().datetime().optional(),
     to: z.string().datetime().optional(),
     page: z.coerce.number().int().min(1).optional(),
