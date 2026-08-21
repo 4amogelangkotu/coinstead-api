@@ -192,7 +192,8 @@
           "amount": { "type": "number" },
           "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
           "categoryId": { "type": "string", "format": "uuid", "nullable": true },
-          "categoryName": { "type": "string", "nullable": true },
+          "categoryName": { "type": "string", "nullable": true, "description": "Set even when categoryId is null — a suggested new category name to be created on commit." },
+          "isNewCategory": { "type": "boolean", "description": "True when categoryName doesn't match an existing category and will be created on commit." },
           "isDuplicate": { "type": "boolean" }
         }
       },
@@ -828,7 +829,11 @@
                         "description": { "type": "string" },
                         "amount": { "type": "number", "exclusiveMinimum": 0 },
                         "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
-                        "categoryId": { "type": "string", "format": "uuid", "nullable": true }
+                        "categoryId": { "type": "string", "format": "uuid", "nullable": true },
+                        "categoryName": {
+                          "type": "string",
+                          "description": "Used only when categoryId is omitted — an existing category with this name (case-insensitive) is reused, otherwise a new one is created."
+                        }
                       }
                     }
                   }

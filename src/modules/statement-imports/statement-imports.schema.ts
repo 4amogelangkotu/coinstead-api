@@ -15,6 +15,7 @@ const importTransactionSchema = z.object({
   amount: z.number().positive(),
   type: z.enum(["INCOME", "EXPENSE"]),
   categoryId: z.string().uuid().nullable().optional(),
+  categoryName: z.string().trim().min(1).max(50).optional(),
 });
 
 export const commitStatementImportSchema = z.object({

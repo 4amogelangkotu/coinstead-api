@@ -20,7 +20,9 @@ const ExtractedTransactionSchema = z.object({
   suggestedCategory: z
     .string()
     .nullable()
-    .describe("One of the provided existing category names that best matches this transaction, or null if none fit"),
+    .describe(
+      "A category name for this transaction: reuse one of the provided existing category names if it clearly fits, otherwise propose a short new category name (e.g. \"Groceries\", \"Dining\", \"Transport\"). Null only if the transaction is too generic or ambiguous to categorize."
+    ),
 });
 
 const StatementExtractionSchema = z.object({
@@ -42,6 +44,7 @@ export interface StatementTransactionPreview {
   type: "INCOME" | "EXPENSE";
   categoryId: string | null;
   categoryName: string | null;
+  isNewCategory: boolean;
   isDuplicate: boolean;
 }
 
@@ -61,8 +64,9 @@ async function extractWithClaude(pdfBuffer: Buffer, categoryNames: string[]): Pr
     "Extract every individual transaction line from this bank or financial statement.",
     "For each transaction, give the date (YYYY-MM-DD), a short description, the amount as a positive number, and whether it is INCOME (money in) or EXPENSE (money out).",
     categoryNames.length > 0
-      ? `If a transaction clearly matches one of these existing categories, set suggestedCategory to that exact name: ${categoryNames.join(", ")}. Otherwise set suggestedCategory to null.`
-      : "Set suggestedCategory to null for every transaction.",
+      ? `Assign each transaction a suggestedCategory: reuse one of these existing categories if it clearly fits (use the exact name): ${categoryNames.join(", ")}. Otherwise propose a short, sensible new category name (e.g. "Groceries", "Dining", "Transport", "Utilities", "Subscriptions", "Salary").`
+      : 'Assign each transaction a suggestedCategory: propose a short, sensible category name (e.g. "Groceries", "Dining", "Transport", "Utilities", "Subscriptions", "Salary").',
+    "Only set suggestedCategory to null if the transaction is too generic or ambiguous to categorize.",
     "Do not include statement summary lines, opening/closing balance lines, or subtotals as transactions.",
   ].join(" ");
 
@@ -96,6 +100,27 @@ function suggestCategoryLocally(description: string, categoryNames: string[]): s
   return categoryNames.find((name) => lowerDescription.includes(name.toLowerCase())) ?? null;
 }
 
+// Keyword fallback used when no existing category matches, so imports can still
+// propose a sensible new category without an AI key configured.
+const CATEGORY_KEYWORDS: Array<{ pattern: RegExp; category: string; type?: "INCOME" | "EXPENSE" }> = [
+  { pattern: /woolworths|checkers|pick\s*n\s*pay|spar\b|shoprite|grocery|groceries|supermarket/i, category: "Groceries" },
+  { pattern: /uber|bolt|taxi|petrol|fuel|garage|toll/i, category: "Transport" },
+  { pattern: /netflix|spotify|showmax|dstv|prime video|subscription/i, category: "Subscriptions" },
+  { pattern: /restaurant|cafe|coffee|kfc|mcdonald|nando|takeaway/i, category: "Dining" },
+  { pattern: /electricity|municipal|water bill|utilities?|eskom/i, category: "Utilities" },
+  { pattern: /\brent\b|landlord/i, category: "Rent" },
+  { pattern: /insurance|assurance/i, category: "Insurance" },
+  { pattern: /pharmacy|clinic|doctor|hospital|medical/i, category: "Health" },
+  { pattern: /salary|payroll|\bwage/i, category: "Salary", type: "INCOME" },
+  { pattern: /interest/i, category: "Interest", type: "INCOME" },
+  { pattern: /bank fee|service fee|admin fee|transfer fee/i, category: "Bank Fees" },
+];
+
+function guessCategoryFromDescription(description: string, type: "INCOME" | "EXPENSE"): string | null {
+  const match = CATEGORY_KEYWORDS.find((k) => k.pattern.test(description) && (!k.type || k.type === type));
+  return match?.category ?? null;
+}
+
 async function extractLocally(pdfBuffer: Buffer, categoryNames: string[]): Promise<RawExtractedTransaction[]> {
   const extracted = await extractTransactionsLocally(pdfBuffer);
   if (extracted.length === 0) {
@@ -107,7 +132,7 @@ async function extractLocally(pdfBuffer: Buffer, categoryNames: string[]): Promi
 
   return extracted.map((t) => ({
     ...t,
-    suggestedCategory: suggestCategoryLocally(t.description, categoryNames),
+    suggestedCategory: suggestCategoryLocally(t.description, categoryNames) ?? guessCategoryFromDescription(t.description, t.type),
   }));
 }
 
@@ -170,7 +195,10 @@ export async function parseStatement(
       amount: t.amount,
       type: t.type,
       categoryId: category?.id ?? null,
-      categoryName: category?.name ?? null,
+      // Falls back to the raw suggested name when it doesn't match an existing category yet —
+      // the frontend shows this as a pending new category, created on commit.
+      categoryName: category?.name ?? t.suggestedCategory ?? null,
+      isNewCategory: !category && Boolean(t.suggestedCategory),
       isDuplicate: findsDuplicate(day, t.amount, t.type),
     };
   });
@@ -184,6 +212,7 @@ interface CommitTransactionInput {
   amount: number;
   type: "INCOME" | "EXPENSE";
   categoryId?: string | null;
+  categoryName?: string;
 }
 
 export async function commitStatementImport(userId: string, accountId: string, transactions: CommitTransactionInput[]) {
@@ -196,16 +225,35 @@ export async function commitStatementImport(userId: string, accountId: string, t
     if (validCount !== categoryIds.length) throw new ApiError(404, "One or more categories not found");
   }
 
+  // Resolved outside the transaction below so that interactive transaction stays short
+  // (just row inserts) — find-or-create round-trips otherwise risk hitting Prisma's
+  // default 5s interactive transaction timeout on larger statements.
+  // Categories are unique per user by name (regardless of type), so this is keyed by name.
+  const resolvedCategoryIdByName = new Map<string, string>();
+  for (const t of transactions) {
+    if (t.categoryId || !t.categoryName) continue;
+    const key = t.categoryName.toLowerCase();
+    if (resolvedCategoryIdByName.has(key)) continue;
+
+    const existing = await prisma.category.findFirst({
+      where: { userId, name: { equals: t.categoryName, mode: "insensitive" } },
+    });
+    const category = existing ?? (await prisma.category.create({ data: { userId, name: t.categoryName, type: t.type } }));
+    resolvedCategoryIdByName.set(key, category.id);
+  }
+
   const created = await prisma.$transaction(async (tx) => {
     const rows = [];
     let balanceDelta = 0;
 
     for (const t of transactions) {
+      const categoryId = t.categoryId ?? (t.categoryName ? resolvedCategoryIdByName.get(t.categoryName.toLowerCase()) : undefined);
+
       const row = await tx.transaction.create({
         data: {
           userId,
           accountId,
-          categoryId: t.categoryId ?? undefined,
+          categoryId,
           type: t.type,
           amount: t.amount,
           description: t.description,
