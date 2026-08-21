@@ -9,6 +9,7 @@ import { budgetsRouter } from "../modules/budgets/budgets.routes";
 import { recurringRouter } from "../modules/recurring/recurring.routes";
 import { reportsRouter } from "../modules/reports/reports.routes";
 import { statementImportsRouter } from "../modules/statement-imports/statement-imports.routes";
+import { savingsGoalsRouter } from "../modules/savings-goals/savings-goals.routes";
 
 export const apiRouter = Router();
 
@@ -18,6 +19,7 @@ apiRouter.use("/accounts", requireAuth, accountsRouter);
 apiRouter.use("/categories", requireAuth, categoriesRouter);
 apiRouter.use("/transactions", requireAuth, transactionsRouter);
 apiRouter.use("/budgets", requireAuth, budgetsRouter);
+apiRouter.use("/savings-goals", requireAuth, savingsGoalsRouter);
 apiRouter.use("/recurring-transactions", requireAuth, recurringRouter);
 apiRouter.use("/reports", requireAuth, reportsRouter);
 apiRouter.use("/statement-imports", requireAuth, statementImportsRouter);

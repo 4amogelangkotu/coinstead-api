@@ -54,6 +54,7 @@ model User {
   transactions           Transaction[]
   budgets                Budget[]
   recurringTransactions  RecurringTransaction[]
+  savingsGoals           SavingsGoal[]
 }
 
 model Account {
@@ -68,6 +69,7 @@ model Account {
 
   transactions          Transaction[]
   recurringTransactions RecurringTransaction[]
+  savingsGoals          SavingsGoal[]
 
   @@index([userId])
 }
@@ -122,6 +124,22 @@ model Budget {
 
   @@unique([userId, categoryId, period, startDate])
   @@index([userId])
+}
+
+model SavingsGoal {
+  id           String    @id @default(uuid())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId    String
+  name         String
+  targetAmount Decimal   @db.Decimal(14, 2)
+  targetDate   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([accountId])
 }
 
 model RecurringTransaction {

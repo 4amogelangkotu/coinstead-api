@@ -14,6 +14,7 @@
     { "name": "Categories" },
     { "name": "Transactions" },
     { "name": "Budgets" },
+    { "name": "Savings Goals" },
     { "name": "Recurring Transactions" },
     { "name": "Reports" },
     { "name": "Statement Imports" }
@@ -129,6 +130,25 @@
           "spent": { "type": "number" },
           "remaining": { "type": "number" },
           "percentUsed": { "type": "number" }
+        }
+      },
+      "SavingsGoal": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "accountId": { "type": "string", "format": "uuid" },
+          "accountName": { "type": "string" },
+          "name": { "type": "string" },
+          "targetAmount": { "type": "number" },
+          "targetDate": { "type": "string", "format": "date-time", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "currentAmount": { "type": "number", "description": "The linked account's current balance." },
+          "percentUsed": { "type": "number", "description": "Capped at 100." },
+          "remaining": { "type": "number" },
+          "reached": { "type": "boolean" },
+          "monthsRemaining": { "type": "integer", "nullable": true, "description": "Null when the goal has no targetDate." },
+          "requiredMonthlyContribution": { "type": "number", "nullable": true },
+          "onTrack": { "type": "boolean", "nullable": true, "description": "Null when the goal has no targetDate." }
         }
       },
       "RecurringFrequency": {
@@ -710,6 +730,86 @@
       "delete": {
         "tags": ["Budgets"],
         "summary": "Delete a budget",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/savings-goals": {
+      "get": {
+        "tags": ["Savings Goals"],
+        "summary": "List savings goals",
+        "description": "Progress is the linked account's current balance, not a separately tracked amount.",
+        "responses": {
+          "200": { "description": "Savings goals", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/SavingsGoal" } } } } }
+        }
+      },
+      "post": {
+        "tags": ["Savings Goals"],
+        "summary": "Create a savings goal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["accountId", "name", "targetAmount"],
+                "properties": {
+                  "accountId": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string" },
+                  "targetAmount": { "type": "number", "exclusiveMinimum": 0 },
+                  "targetDate": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SavingsGoal" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/savings-goals/{id}": {
+      "get": {
+        "tags": ["Savings Goals"],
+        "summary": "Get a savings goal",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Savings goal", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SavingsGoal" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["Savings Goals"],
+        "summary": "Update a savings goal",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "accountId": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string" },
+                  "targetAmount": { "type": "number", "exclusiveMinimum": 0 },
+                  "targetDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Pass null to clear the target date." }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SavingsGoal" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Savings Goals"],
+        "summary": "Delete a savings goal",
         "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
         "responses": {
           "204": { "description": "Deleted" },
