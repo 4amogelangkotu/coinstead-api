@@ -8,11 +8,17 @@ export async function getCapabilitiesHandler(_req: Request, res: Response) {
 
 export async function parseStatementHandler(req: Request, res: Response) {
   if (!req.file) {
-    throw new ApiError(400, "PDF file is required (multipart field name: file)");
+    throw new ApiError(400, "A PDF or CSV file is required (multipart field name: file)");
   }
 
   const { accountId, method } = req.body;
-  const result = await statementImportsService.parseStatement(req.user!.sub, accountId, req.file.buffer, method);
+  const result = await statementImportsService.parseStatement(
+    req.user!.sub,
+    accountId,
+    req.file.buffer,
+    req.file.originalname,
+    method
+  );
   res.json(result);
 }
 

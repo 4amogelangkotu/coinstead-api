@@ -781,8 +781,8 @@
     "/statement-imports/parse": {
       "post": {
         "tags": ["Statement Imports"],
-        "summary": "Parse a bank statement PDF",
-        "description": "Extracts a preview list of transactions from an uploaded PDF statement. Does not save anything; use /statement-imports/commit to save the reviewed transactions.",
+        "summary": "Parse a bank statement (PDF or CSV)",
+        "description": "Extracts a preview list of transactions from an uploaded PDF or CSV statement. Does not save anything; use /statement-imports/commit to save the reviewed transactions. CSV files need a header row with columns like Date, Description, and Amount (or Debit/Credit).",
         "requestBody": {
           "required": true,
           "content": {
@@ -791,7 +791,7 @@
                 "type": "object",
                 "required": ["file", "accountId"],
                 "properties": {
-                  "file": { "type": "string", "format": "binary", "description": "PDF file, max 4MB" },
+                  "file": { "type": "string", "format": "binary", "description": "PDF or CSV file, max 4MB" },
                   "accountId": { "type": "string", "format": "uuid" },
                   "method": { "type": "string", "enum": ["auto", "claude", "local"] }
                 }

@@ -4,7 +4,8 @@ import { getAnthropicClient } from "../../config/anthropic";
 import { prisma } from "../../config/db";
 import { env } from "../../config/env";
 import { ApiError } from "../../utils/ApiError";
-import { extractTransactionsLocally } from "./local-parser";
+import { extractTransactionsLocally, type LocalExtractedTransaction } from "./local-parser";
+import { extractTransactionsFromCsv } from "./csv-parser";
 
 export type StatementParseMethod = "auto" | "claude" | "local";
 
@@ -136,10 +137,81 @@ async function extractLocally(pdfBuffer: Buffer, categoryNames: string[]): Promi
   }));
 }
 
+const CategorizationSchema = z.object({
+  categories: z
+    .array(z.string().nullable())
+    .describe("One suggestedCategory per transaction, in the exact same order as the input list."),
+});
+
+// CSV rows are already structured, so unlike PDFs there's no need to ask Claude to
+// extract them — just to categorize, which is a much smaller/cheaper call.
+async function categorizeWithClaude(
+  transactions: LocalExtractedTransaction[],
+  categoryNames: string[]
+): Promise<Array<string | null>> {
+  const client = getAnthropicClient();
+  const table = transactions.map((t, i) => `${i + 1}. ${t.date} | ${t.type} | ${t.amount} | ${t.description}`).join("\n");
+
+  const instructions = [
+    `Suggest a category for each of the ${transactions.length} transactions below.`,
+    categoryNames.length > 0
+      ? `Reuse one of these existing categories if it clearly fits (use the exact name): ${categoryNames.join(", ")}. Otherwise propose a short, sensible new category name (e.g. "Groceries", "Dining", "Transport").`
+      : 'Propose a short, sensible category name for each (e.g. "Groceries", "Dining", "Transport").',
+    "Only use null if a transaction is too generic or ambiguous to categorize.",
+    "Return exactly one entry per transaction, in the same order as given.",
+  ].join(" ");
+
+  const response = await client.messages.parse({
+    model: "claude-opus-5",
+    max_tokens: 4000,
+    messages: [{ role: "user", content: [{ type: "text", text: `${instructions}\n\n${table}` }] }],
+    output_config: { format: zodOutputFormat(CategorizationSchema) },
+  });
+
+  const categories = response.parsed_output?.categories;
+  if (!categories || categories.length !== transactions.length) {
+    throw new ApiError(422, "AI categorization returned an unexpected result");
+  }
+  return categories;
+}
+
+async function extractFromCsv(
+  csvText: string,
+  categoryNames: string[],
+  methodUsed: "claude" | "local"
+): Promise<RawExtractedTransaction[]> {
+  const rows = extractTransactionsFromCsv(csvText);
+  if (rows.length === 0) {
+    throw new ApiError(
+      422,
+      "Could not find recognizable transaction columns in this CSV. Expected a header row with columns like Date, Description, and Amount (or Debit/Credit)."
+    );
+  }
+
+  if (methodUsed === "claude") {
+    const claudeCategories = await categorizeWithClaude(rows, categoryNames).catch(() => rows.map(() => null));
+    return rows.map((r, i) => ({
+      ...r,
+      suggestedCategory:
+        claudeCategories[i] ?? suggestCategoryLocally(r.description, categoryNames) ?? guessCategoryFromDescription(r.description, r.type),
+    }));
+  }
+
+  return rows.map((r) => ({
+    ...r,
+    suggestedCategory: suggestCategoryLocally(r.description, categoryNames) ?? guessCategoryFromDescription(r.description, r.type),
+  }));
+}
+
+function isCsv(originalFilename: string): boolean {
+  return originalFilename.toLowerCase().endsWith(".csv");
+}
+
 export async function parseStatement(
   userId: string,
   accountId: string,
-  pdfBuffer: Buffer,
+  fileBuffer: Buffer,
+  originalFilename: string,
   method: StatementParseMethod = "auto"
 ): Promise<{ accountId: string; method: "claude" | "local"; transactions: StatementTransactionPreview[] }> {
   const account = await prisma.account.findFirst({ where: { id: accountId, userId } });
@@ -161,8 +233,11 @@ export async function parseStatement(
   const categories = await prisma.category.findMany({ where: { userId } });
   const categoryNames = categories.map((c) => c.name);
 
-  const extracted =
-    methodUsed === "claude" ? await extractWithClaude(pdfBuffer, categoryNames) : await extractLocally(pdfBuffer, categoryNames);
+  const extracted = isCsv(originalFilename)
+    ? await extractFromCsv(fileBuffer.toString("utf-8"), categoryNames, methodUsed)
+    : methodUsed === "claude"
+      ? await extractWithClaude(fileBuffer, categoryNames)
+      : await extractLocally(fileBuffer, categoryNames);
 
   if (extracted.length === 0) {
     throw new ApiError(422, "No transactions were found in this statement");
