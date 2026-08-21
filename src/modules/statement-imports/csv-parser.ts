@@ -66,6 +66,17 @@ function parseCellDate(value: string): string | null {
   const str = value.trim();
   if (!str) return null;
 
+  // Compact YYYYMMDD (no separators) — e.g. bank exports that write dates as 20260801.
+  const compact = /^(\d{4})(\d{2})(\d{2})$/.exec(str);
+  if (compact) {
+    const year = Number(compact[1]);
+    const month = Number(compact[2]);
+    const day = Number(compact[3]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+
   const numeric = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/.exec(str);
   if (numeric) {
     const day = Number(numeric[1]);
