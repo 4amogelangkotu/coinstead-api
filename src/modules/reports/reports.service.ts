@@ -1,5 +1,6 @@
 import { prisma } from "../../config/db";
 import { financialMonthKey } from "../../utils/financialMonth";
+import { isLiabilityAccountType } from "../../utils/accountLiability";
 
 interface Range {
   from?: string;
@@ -61,6 +62,15 @@ export async function monthlySummary(userId: string, range: Range) {
 }
 
 export async function netWorth(userId: string) {
-  const accounts = await prisma.account.findMany({ where: { userId }, select: { balance: true } });
-  return accounts.reduce((sum, a) => sum + Number(a.balance), 0);
+  const accounts = await prisma.account.findMany({ where: { userId }, select: { balance: true, type: true } });
+
+  let totalAssets = 0;
+  let totalLiabilities = 0;
+  for (const a of accounts) {
+    const balance = Number(a.balance);
+    if (isLiabilityAccountType(a.type)) totalLiabilities += balance;
+    else totalAssets += balance;
+  }
+
+  return { netWorth: totalAssets - totalLiabilities, totalAssets, totalLiabilities };
 }

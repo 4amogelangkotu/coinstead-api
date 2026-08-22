@@ -14,6 +14,7 @@ enum AccountType {
   CREDIT_CARD
   CASH
   INVESTMENT
+  CREDIT_ACCOUNT
 }
 
 enum CategoryType {
@@ -73,7 +74,17 @@ model Account {
   userId    String
   name      String
   type      AccountType
+  // For a liability account (CREDIT_CARD, CREDIT_ACCOUNT), balance is the
+  // amount currently owed rather than an asset balance — spending increases
+  // it, payments/refunds decrease it — and it's subtracted from net worth
+  // instead of added.
   balance   Decimal     @default(0) @db.Decimal(14, 2)
+  // Only meaningful for liability accounts; all optional since most accounts
+  // (checking, savings, etc.) leave them unset.
+  creditLimit     Decimal? @db.Decimal(14, 2)
+  minimumPayment  Decimal? @db.Decimal(14, 2)
+  paymentDueDay   Int?
+  interestRate    Decimal? @db.Decimal(5, 2)
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 

@@ -10,5 +10,5 @@ export async function monthlySummaryHandler(req: Request, res: Response) {
 }
 
 export async function netWorthHandler(req: Request, res: Response) {
-  res.json({ netWorth: await reportsService.netWorth(req.user!.sub) });
+  res.json(await reportsService.netWorth(req.user!.sub));
 }

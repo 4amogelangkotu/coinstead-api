@@ -1,5 +1,6 @@
 import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
+import { accountBalanceDelta } from "../../utils/accountLiability";
 
 function balanceDelta(type: string, amount: number) {
   return type === "EXPENSE" ? -amount : amount;
@@ -86,8 +87,12 @@ export async function runDueRecurringTransactions(userId: string) {
     where: { userId, active: true, nextRunDate: { lte: new Date() } },
   });
 
+  const accounts = await prisma.account.findMany({ where: { id: { in: due.map((r) => r.accountId) } } });
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+
   const created = [];
   for (const recurring of due) {
+    const account = accountById.get(recurring.accountId)!;
     const transaction = await prisma.$transaction(async (tx) => {
       const txn = await tx.transaction.create({
         data: {
@@ -102,7 +107,7 @@ export async function runDueRecurringTransactions(userId: string) {
 
       await tx.account.update({
         where: { id: recurring.accountId },
-        data: { balance: { increment: balanceDelta(recurring.type, Number(recurring.amount)) } },
+        data: { balance: { increment: accountBalanceDelta(account.type, balanceDelta(recurring.type, Number(recurring.amount))) } },
       });
 
       await tx.recurringTransaction.update({

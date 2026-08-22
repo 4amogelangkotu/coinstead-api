@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
+import { accountBalanceDelta } from "../../utils/accountLiability";
 
 function balanceDelta(type: string, amount: number) {
   return type === "EXPENSE" ? -amount : amount;
@@ -104,7 +105,7 @@ export async function createTransaction(
 
     await tx.account.update({
       where: { id: data.accountId },
-      data: { balance: { increment: balanceDelta(data.type, data.amount) } },
+      data: { balance: { increment: accountBalanceDelta(account.type, balanceDelta(data.type, data.amount)) } },
     });
 
     return transaction;
@@ -141,29 +142,37 @@ export async function deleteTransaction(userId: string, id: string) {
       where: { userId, transferGroupId: existing.transferGroupId, id: { not: existing.id } },
     });
 
+    const [existingAccount, siblingAccount] = await Promise.all([
+      prisma.account.findFirst({ where: { id: existing.accountId } }),
+      sibling ? prisma.account.findFirst({ where: { id: sibling.accountId } }) : Promise.resolve(null),
+    ]);
+
     await prisma.$transaction(async (tx) => {
       await tx.transaction.delete({ where: { id: existing.id } });
+      const existingRawDelta = existing.transferDirection === "OUT" ? -Number(existing.amount) : Number(existing.amount);
       await tx.account.update({
         where: { id: existing.accountId },
-        data: { balance: { increment: existing.transferDirection === "OUT" ? Number(existing.amount) : -Number(existing.amount) } },
+        data: { balance: { increment: -accountBalanceDelta(existingAccount!.type, existingRawDelta) } },
       });
 
-      if (sibling) {
+      if (sibling && siblingAccount) {
         await tx.transaction.delete({ where: { id: sibling.id } });
+        const siblingRawDelta = sibling.transferDirection === "OUT" ? -Number(sibling.amount) : Number(sibling.amount);
         await tx.account.update({
           where: { id: sibling.accountId },
-          data: { balance: { increment: sibling.transferDirection === "OUT" ? Number(sibling.amount) : -Number(sibling.amount) } },
+          data: { balance: { increment: -accountBalanceDelta(siblingAccount.type, siblingRawDelta) } },
         });
       }
     });
     return;
   }
 
+  const account = await prisma.account.findFirst({ where: { id: existing.accountId } });
   await prisma.$transaction(async (tx) => {
     await tx.transaction.delete({ where: { id: existing.id } });
     await tx.account.update({
       where: { id: existing.accountId },
-      data: { balance: { increment: -balanceDelta(existing.type, Number(existing.amount)) } },
+      data: { balance: { increment: -accountBalanceDelta(account!.type, balanceDelta(existing.type, Number(existing.amount))) } },
     });
   });
 }
@@ -215,8 +224,14 @@ export async function createTransfer(
     ]);
 
     await Promise.all([
-      tx.account.update({ where: { id: fromAccount.id }, data: { balance: { increment: -data.amount } } }),
-      tx.account.update({ where: { id: toAccount.id }, data: { balance: { increment: data.amount } } }),
+      tx.account.update({
+        where: { id: fromAccount.id },
+        data: { balance: { increment: accountBalanceDelta(fromAccount.type, -data.amount) } },
+      }),
+      tx.account.update({
+        where: { id: toAccount.id },
+        data: { balance: { increment: accountBalanceDelta(toAccount.type, data.amount) } },
+      }),
     ]);
 
     return { outLeg, inLeg };

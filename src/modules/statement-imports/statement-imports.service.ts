@@ -4,6 +4,7 @@ import { getAnthropicClient } from "../../config/anthropic";
 import { prisma } from "../../config/db";
 import { env } from "../../config/env";
 import { ApiError } from "../../utils/ApiError";
+import { accountBalanceDelta } from "../../utils/accountLiability";
 import { extractTransactionsLocally, type LocalExtractedTransaction } from "./local-parser";
 import { extractTransactionsFromCsv } from "./csv-parser";
 
@@ -361,8 +362,11 @@ export async function commitStatementImport(userId: string, accountId: string, t
       })),
     });
 
-    const balanceDelta = transactions.reduce((sum, t) => sum + (t.type === "EXPENSE" ? -t.amount : t.amount), 0);
-    await tx.account.update({ where: { id: accountId }, data: { balance: { increment: balanceDelta } } });
+    const rawBalanceDelta = transactions.reduce((sum, t) => sum + (t.type === "EXPENSE" ? -t.amount : t.amount), 0);
+    await tx.account.update({
+      where: { id: accountId },
+      data: { balance: { increment: accountBalanceDelta(account.type, rawBalanceDelta) } },
+    });
 
     return rows;
   });
