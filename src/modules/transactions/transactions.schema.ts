@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 const transactionTypes = ["INCOME", "EXPENSE", "TRANSFER"] as const;
+const sortFields = ["date", "description", "account", "category", "type", "amount"] as const;
+const sortDirections = ["asc", "desc"] as const;
 
 export const listTransactionsSchema = z.object({
   body: z.object({}).optional(),
@@ -14,6 +16,8 @@ export const listTransactionsSchema = z.object({
     to: z.string().datetime().optional(),
     page: z.coerce.number().int().min(1).optional(),
     pageSize: z.coerce.number().int().min(1).max(100).optional(),
+    sortBy: z.enum(sortFields).optional(),
+    sortDir: z.enum(sortDirections).optional(),
   }),
 });
 

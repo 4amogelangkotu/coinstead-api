@@ -652,7 +652,7 @@
       "get": {
         "tags": ["Transactions"],
         "summary": "List transactions",
-        "description": "Supports filtering and pagination.",
+        "description": "Supports filtering, sorting, and pagination.",
         "parameters": [
           { "name": "accountId", "in": "query", "schema": { "type": "string", "format": "uuid" } },
           { "name": "categoryId", "in": "query", "schema": { "type": "string", "format": "uuid" } },
@@ -661,7 +661,9 @@
           { "name": "from", "in": "query", "description": "ISO 8601 datetime, inclusive lower bound on date", "schema": { "type": "string", "format": "date-time" } },
           { "name": "to", "in": "query", "description": "ISO 8601 datetime, inclusive upper bound on date", "schema": { "type": "string", "format": "date-time" } },
           { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
-          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } }
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } },
+          { "name": "sortBy", "in": "query", "description": "Defaults to date.", "schema": { "type": "string", "enum": ["date", "description", "account", "category", "type", "amount"] } },
+          { "name": "sortDir", "in": "query", "description": "Defaults to desc when sortBy is omitted, otherwise asc.", "schema": { "type": "string", "enum": ["asc", "desc"] } }
         ],
         "responses": {
           "200": { "description": "Page of transactions", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionPage" } } } },

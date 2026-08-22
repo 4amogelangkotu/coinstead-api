@@ -6,6 +6,26 @@ function balanceDelta(type: string, amount: number) {
   return type === "EXPENSE" ? -amount : amount;
 }
 
+function buildTransactionOrderBy(
+  sortBy: string | undefined,
+  sortDir: "asc" | "desc"
+): Prisma.TransactionOrderByWithRelationInput {
+  switch (sortBy) {
+    case "description":
+      return { description: sortDir };
+    case "account":
+      return { account: { name: sortDir } };
+    case "category":
+      return { category: { name: sortDir } };
+    case "type":
+      return { type: sortDir };
+    case "amount":
+      return { amount: sortDir };
+    default:
+      return { date: sortDir };
+  }
+}
+
 export async function listTransactions(
   userId: string,
   filters: {
@@ -17,10 +37,13 @@ export async function listTransactions(
     to?: string;
     page?: number;
     pageSize?: number;
+    sortBy?: string;
+    sortDir?: "asc" | "desc";
   }
 ) {
   const page = filters.page ?? 1;
   const pageSize = filters.pageSize ?? 25;
+  const sortDir = filters.sortDir ?? (filters.sortBy ? "asc" : "desc");
 
   const where: Prisma.TransactionWhereInput = {
     userId,
@@ -37,7 +60,7 @@ export async function listTransactions(
   const [items, total] = await Promise.all([
     prisma.transaction.findMany({
       where,
-      orderBy: { date: "desc" },
+      orderBy: buildTransactionOrderBy(filters.sortBy, sortDir),
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
