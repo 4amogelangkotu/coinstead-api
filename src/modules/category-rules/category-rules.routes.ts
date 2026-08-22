@@ -5,6 +5,7 @@ import { createCategoryRuleSchema, idParamSchema, updateCategoryRuleSchema } fro
 import {
   createCategoryRuleHandler,
   deleteCategoryRuleHandler,
+  generateRulesFromHistoryHandler,
   listCategoryRulesHandler,
   updateCategoryRuleHandler,
 } from "./category-rules.controller";
@@ -12,6 +13,7 @@ import {
 export const categoryRulesRouter = Router();
 
 categoryRulesRouter.get("/", asyncHandler(listCategoryRulesHandler));
+categoryRulesRouter.post("/generate-from-history", asyncHandler(generateRulesFromHistoryHandler));
 categoryRulesRouter.post("/", validate(createCategoryRuleSchema), asyncHandler(createCategoryRuleHandler));
 categoryRulesRouter.patch("/:id", validate(updateCategoryRuleSchema), asyncHandler(updateCategoryRuleHandler));
 categoryRulesRouter.delete("/:id", validate(idParamSchema), asyncHandler(deleteCategoryRuleHandler));

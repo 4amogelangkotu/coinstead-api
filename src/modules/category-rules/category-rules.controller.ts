@@ -17,3 +17,7 @@ export async function deleteCategoryRuleHandler(req: Request, res: Response) {
   await categoryRulesService.deleteCategoryRule(req.user!.sub, req.params.id);
   res.status(204).send();
 }
+
+export async function generateRulesFromHistoryHandler(req: Request, res: Response) {
+  res.json(await categoryRulesService.generateRulesFromHistory(req.user!.sub));
+}

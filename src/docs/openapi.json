@@ -614,6 +614,29 @@
         }
       }
     },
+    "/category-rules/generate-from-history": {
+      "post": {
+        "tags": ["Category Rules"],
+        "summary": "Generate rules from your categorization history",
+        "description": "Scans every already-categorized transaction description for words that were *always* paired with the same category (never seen under a different one) and recur at least twice, and creates a rule for each. Generic words that show up under multiple categories are automatically skipped, so this is safe to re-run after future imports without needing manual review first.",
+        "responses": {
+          "200": {
+            "description": "Rules created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "created": { "type": "integer" },
+                    "rules": { "type": "array", "items": { "$ref": "#/components/schemas/CategoryRule" } }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/category-rules/{id}": {
       "patch": {
         "tags": ["Category Rules"],
