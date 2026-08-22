@@ -1,10 +1,18 @@
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import { User } from "@prisma/client";
 import { prisma } from "../../config/db";
 import { env } from "../../config/env";
 import { ApiError } from "../../utils/ApiError";
 
 const SALT_ROUNDS = 12;
+
+// Auth responses cache this in the client's session storage rather than
+// re-fetching /users/me on load, so it needs every profile field the app
+// reads elsewhere (currency, budgetCycleStartDay) — not just id/email/name.
+function serializeUser(user: User) {
+  return { id: user.id, email: user.email, name: user.name, currency: user.currency, budgetCycleStartDay: user.budgetCycleStartDay };
+}
 
 function signToken(userId: string, email: string) {
   const options: jwt.SignOptions = { expiresIn: env.jwtExpiresIn as jwt.SignOptions["expiresIn"] };
@@ -31,7 +39,7 @@ export async function register(email: string, password: string, name: string) {
   });
 
   const token = signToken(user.id, user.email);
-  return { token, user: { id: user.id, email: user.email, name: user.name } };
+  return { token, user: serializeUser(user) };
 }
 
 export async function login(email: string, password: string) {
@@ -46,5 +54,5 @@ export async function login(email: string, password: string) {
   }
 
   const token = signToken(user.id, user.email);
-  return { token, user: { id: user.id, email: user.email, name: user.name } };
+  return { token, user: serializeUser(user) };
 }

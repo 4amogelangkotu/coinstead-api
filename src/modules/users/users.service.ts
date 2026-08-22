@@ -7,15 +7,32 @@ const SALT_ROUNDS = 12;
 export async function getMe(userId: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new ApiError(404, "User not found");
-  return { id: user.id, email: user.email, name: user.name, currency: user.currency, createdAt: user.createdAt };
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    currency: user.currency,
+    budgetCycleStartDay: user.budgetCycleStartDay,
+    createdAt: user.createdAt,
+  };
 }
 
-export async function updateMe(userId: string, data: { name?: string; currency?: string }) {
+export async function updateMe(
+  userId: string,
+  data: { name?: string; currency?: string; budgetCycleStartDay?: number }
+) {
   const user = await prisma.user.update({
     where: { id: userId },
-    data: { name: data.name, currency: data.currency },
+    data: { name: data.name, currency: data.currency, budgetCycleStartDay: data.budgetCycleStartDay },
   });
-  return { id: user.id, email: user.email, name: user.name, currency: user.currency, createdAt: user.createdAt };
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    currency: user.currency,
+    budgetCycleStartDay: user.budgetCycleStartDay,
+    createdAt: user.createdAt,
+  };
 }
 
 export async function changePassword(userId: string, currentPassword: string, newPassword: string) {
@@ -43,7 +60,14 @@ export async function exportUserData(userId: string) {
 
   return {
     exportedAt: new Date().toISOString(),
-    user: { id: user.id, email: user.email, name: user.name, currency: user.currency, createdAt: user.createdAt },
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      currency: user.currency,
+      budgetCycleStartDay: user.budgetCycleStartDay,
+      createdAt: user.createdAt,
+    },
     accounts,
     categories,
     transactions,

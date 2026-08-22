@@ -1,4 +1,5 @@
 import { prisma } from "../../config/db";
+import { financialMonthKey } from "../../utils/financialMonth";
 
 interface Range {
   from?: string;
@@ -34,15 +35,19 @@ export async function spendByCategory(userId: string, range: Range) {
 }
 
 export async function monthlySummary(userId: string, range: Range) {
-  const transactions = await prisma.transaction.findMany({
-    where: { userId, date: dateFilter(range) },
-    select: { amount: true, type: true, date: true },
-  });
+  const [transactions, user] = await Promise.all([
+    prisma.transaction.findMany({
+      where: { userId, date: dateFilter(range) },
+      select: { amount: true, type: true, date: true },
+    }),
+    prisma.user.findUnique({ where: { id: userId }, select: { budgetCycleStartDay: true } }),
+  ]);
 
+  const cycleStartDay = user?.budgetCycleStartDay ?? 1;
   const byMonth = new Map<string, { income: number; expense: number }>();
 
   for (const t of transactions) {
-    const key = `${t.date.getFullYear()}-${String(t.date.getMonth() + 1).padStart(2, "0")}`;
+    const key = financialMonthKey(t.date, cycleStartDay);
     const entry = byMonth.get(key) ?? { income: 0, expense: 0 };
     if (t.type === "INCOME") entry.income += Number(t.amount);
     else if (t.type === "EXPENSE") entry.expense += Number(t.amount);

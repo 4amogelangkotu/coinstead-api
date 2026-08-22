@@ -44,6 +44,7 @@
           "email": { "type": "string", "format": "email" },
           "name": { "type": "string" },
           "currency": { "type": "string", "example": "ZAR" },
+          "budgetCycleStartDay": { "type": "integer", "minimum": 1, "maximum": 28, "description": "Day of the month a 'financial month' starts on, for MONTHLY budgets and the monthly-summary report. 1 (the default) is the calendar month." },
           "createdAt": { "type": "string", "format": "date-time" }
         }
       },
@@ -136,6 +137,7 @@
           "startDate": { "type": "string", "format": "date-time" },
           "currentPeriod": {
             "type": "object",
+            "description": "For a MONTHLY budget, starts on the user's budgetCycleStartDay rather than always the 1st.",
             "properties": {
               "start": { "type": "string", "format": "date-time" },
               "end": { "type": "string", "format": "date-time" }
@@ -377,7 +379,8 @@
                 "type": "object",
                 "properties": {
                   "name": { "type": "string" },
-                  "currency": { "type": "string", "enum": ["ZAR", "USD", "EUR", "GBP", "AUD", "CAD", "NGN", "KES", "INR", "JPY"] }
+                  "currency": { "type": "string", "enum": ["ZAR", "USD", "EUR", "GBP", "AUD", "CAD", "NGN", "KES", "INR", "JPY"] },
+                  "budgetCycleStartDay": { "type": "integer", "minimum": 1, "maximum": 28 }
                 }
               }
             }

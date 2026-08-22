@@ -1,13 +1,14 @@
 import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
+import { financialMonthStart } from "../../utils/financialMonth";
 
-function periodStart(period: string, from: Date): Date {
+function periodStart(period: string, from: Date, cycleStartDay: number): Date {
+  if (period === "MONTHLY") return financialMonthStart(from, cycleStartDay);
+
   const d = new Date(from);
   if (period === "WEEKLY") {
     const day = d.getDay();
     d.setDate(d.getDate() - day);
-  } else if (period === "MONTHLY") {
-    d.setDate(1);
   } else {
     d.setMonth(0, 1);
   }
@@ -24,17 +25,21 @@ function periodEnd(period: string, start: Date): Date {
 }
 
 export async function listBudgetsWithProgress(userId: string) {
-  const budgets = await prisma.budget.findMany({
-    where: { userId },
-    include: { category: true },
-    orderBy: { createdAt: "asc" },
-  });
+  const [budgets, user] = await Promise.all([
+    prisma.budget.findMany({
+      where: { userId },
+      include: { category: true },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.user.findUnique({ where: { id: userId }, select: { budgetCycleStartDay: true } }),
+  ]);
 
   const now = new Date();
+  const cycleStartDay = user?.budgetCycleStartDay ?? 1;
 
   return Promise.all(
     budgets.map(async (budget) => {
-      const start = periodStart(budget.period, now);
+      const start = periodStart(budget.period, now, cycleStartDay);
       const end = periodEnd(budget.period, start);
 
       const spent = await prisma.transaction.aggregate({

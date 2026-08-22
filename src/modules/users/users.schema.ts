@@ -6,6 +6,7 @@ export const updateMeSchema = z.object({
   body: z.object({
     name: z.string().min(1).optional(),
     currency: z.enum(SUPPORTED_CURRENCIES).optional(),
+    budgetCycleStartDay: z.number().int().min(1).max(28).optional(),
   }),
   params: z.object({}).optional(),
   query: z.object({}).optional(),
