@@ -1236,7 +1236,8 @@
         "summary": "Spend grouped by category",
         "parameters": [
           { "name": "from", "in": "query", "schema": { "type": "string", "format": "date-time" } },
-          { "name": "to", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+          { "name": "to", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "accountId", "in": "query", "schema": { "type": "string", "format": "uuid" } }
         ],
         "responses": {
           "200": { "description": "Spend by category", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/SpendByCategory" } } } } }
@@ -1249,7 +1250,8 @@
         "summary": "Monthly income/expense summary",
         "parameters": [
           { "name": "from", "in": "query", "schema": { "type": "string", "format": "date-time" } },
-          { "name": "to", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+          { "name": "to", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "accountId", "in": "query", "schema": { "type": "string", "format": "uuid" } }
         ],
         "responses": {
           "200": { "description": "Monthly summary", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/MonthlySummary" } } } } }

@@ -4,6 +4,7 @@ import { financialMonthKey } from "../../utils/financialMonth";
 interface Range {
   from?: string;
   to?: string;
+  accountId?: string;
 }
 
 function dateFilter(range: Range) {
@@ -16,7 +17,7 @@ function dateFilter(range: Range) {
 export async function spendByCategory(userId: string, range: Range) {
   const grouped = await prisma.transaction.groupBy({
     by: ["categoryId"],
-    where: { userId, type: "EXPENSE", date: dateFilter(range) },
+    where: { userId, type: "EXPENSE", date: dateFilter(range), accountId: range.accountId },
     _sum: { amount: true },
   });
 
@@ -37,7 +38,7 @@ export async function spendByCategory(userId: string, range: Range) {
 export async function monthlySummary(userId: string, range: Range) {
   const [transactions, user] = await Promise.all([
     prisma.transaction.findMany({
-      where: { userId, date: dateFilter(range) },
+      where: { userId, date: dateFilter(range), accountId: range.accountId },
       select: { amount: true, type: true, date: true },
     }),
     prisma.user.findUnique({ where: { id: userId }, select: { budgetCycleStartDay: true } }),

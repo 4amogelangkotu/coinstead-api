@@ -6,5 +6,6 @@ export const rangeQuerySchema = z.object({
   query: z.object({
     from: z.string().datetime().optional(),
     to: z.string().datetime().optional(),
+    accountId: z.string().uuid().optional(),
   }),
 });
