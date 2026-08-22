@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const transactionTypes = ["INCOME", "EXPENSE", "TRANSFER"] as const;
+const creatableTransactionTypes = ["INCOME", "EXPENSE"] as const;
 const sortFields = ["date", "description", "account", "category", "type", "amount"] as const;
 const sortDirections = ["asc", "desc"] as const;
 
@@ -25,7 +26,19 @@ export const createTransactionSchema = z.object({
   body: z.object({
     accountId: z.string().uuid(),
     categoryId: z.string().uuid().optional(),
-    type: z.enum(transactionTypes),
+    type: z.enum(creatableTransactionTypes),
+    amount: z.number().positive(),
+    description: z.string().optional(),
+    date: z.string().datetime().optional(),
+  }),
+  params: z.object({}).optional(),
+  query: z.object({}).optional(),
+});
+
+export const createTransferSchema = z.object({
+  body: z.object({
+    fromAccountId: z.string().uuid(),
+    toAccountId: z.string().uuid(),
     amount: z.number().positive(),
     description: z.string().optional(),
     date: z.string().datetime().optional(),

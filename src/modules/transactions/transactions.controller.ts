@@ -14,6 +14,10 @@ export async function createTransactionHandler(req: Request, res: Response) {
   res.status(201).json(await transactionsService.createTransaction(req.user!.sub, req.body));
 }
 
+export async function createTransferHandler(req: Request, res: Response) {
+  res.status(201).json(await transactionsService.createTransfer(req.user!.sub, req.body));
+}
+
 export async function updateTransactionHandler(req: Request, res: Response) {
   res.json(await transactionsService.updateTransaction(req.user!.sub, req.params.id, req.body));
 }

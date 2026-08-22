@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
@@ -135,11 +136,89 @@ export async function updateTransaction(
 export async function deleteTransaction(userId: string, id: string) {
   const existing = await getTransaction(userId, id);
 
+  if (existing.transferGroupId) {
+    const sibling = await prisma.transaction.findFirst({
+      where: { userId, transferGroupId: existing.transferGroupId, id: { not: existing.id } },
+    });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.transaction.delete({ where: { id: existing.id } });
+      await tx.account.update({
+        where: { id: existing.accountId },
+        data: { balance: { increment: existing.transferDirection === "OUT" ? Number(existing.amount) : -Number(existing.amount) } },
+      });
+
+      if (sibling) {
+        await tx.transaction.delete({ where: { id: sibling.id } });
+        await tx.account.update({
+          where: { id: sibling.accountId },
+          data: { balance: { increment: sibling.transferDirection === "OUT" ? Number(sibling.amount) : -Number(sibling.amount) } },
+        });
+      }
+    });
+    return;
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.transaction.delete({ where: { id: existing.id } });
     await tx.account.update({
       where: { id: existing.accountId },
       data: { balance: { increment: -balanceDelta(existing.type, Number(existing.amount)) } },
     });
+  });
+}
+
+export async function createTransfer(
+  userId: string,
+  data: { fromAccountId: string; toAccountId: string; amount: number; description?: string; date?: string }
+) {
+  if (data.fromAccountId === data.toAccountId) {
+    throw new ApiError(400, "Cannot transfer to the same account");
+  }
+
+  const [fromAccount, toAccount] = await Promise.all([
+    prisma.account.findFirst({ where: { id: data.fromAccountId, userId } }),
+    prisma.account.findFirst({ where: { id: data.toAccountId, userId } }),
+  ]);
+  if (!fromAccount) throw new ApiError(404, "Source account not found");
+  if (!toAccount) throw new ApiError(404, "Destination account not found");
+
+  const transferGroupId = randomUUID();
+  const date = data.date ? new Date(data.date) : undefined;
+
+  return prisma.$transaction(async (tx) => {
+    const [outLeg, inLeg] = await Promise.all([
+      tx.transaction.create({
+        data: {
+          userId,
+          accountId: fromAccount.id,
+          type: "TRANSFER",
+          amount: data.amount,
+          description: data.description ?? `Transfer to ${toAccount.name}`,
+          date,
+          transferGroupId,
+          transferDirection: "OUT",
+        },
+      }),
+      tx.transaction.create({
+        data: {
+          userId,
+          accountId: toAccount.id,
+          type: "TRANSFER",
+          amount: data.amount,
+          description: data.description ?? `Transfer from ${fromAccount.name}`,
+          date,
+          transferGroupId,
+          transferDirection: "IN",
+        },
+      }),
+    ]);
+
+    await Promise.all([
+      tx.account.update({ where: { id: fromAccount.id }, data: { balance: { increment: -data.amount } } }),
+      tx.account.update({ where: { id: toAccount.id }, data: { balance: { increment: data.amount } } }),
+    ]);
+
+    return { outLeg, inLeg };
   });
 }

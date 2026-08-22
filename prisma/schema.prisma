@@ -27,6 +27,11 @@ enum TransactionType {
   TRANSFER
 }
 
+enum TransferDirection {
+  IN
+  OUT
+}
+
 enum BudgetPeriod {
   WEEKLY
   MONTHLY
@@ -106,10 +111,14 @@ model Transaction {
   date        DateTime        @default(now())
   createdAt   DateTime        @default(now())
 
+  transferGroupId   String?
+  transferDirection TransferDirection?
+
   @@index([userId])
   @@index([accountId])
   @@index([categoryId])
   @@index([date])
+  @@index([transferGroupId])
 }
 
 model Budget {

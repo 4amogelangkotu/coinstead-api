@@ -107,7 +107,9 @@
           "amount": { "type": "string", "example": "45.50" },
           "description": { "type": "string", "nullable": true },
           "date": { "type": "string", "format": "date-time" },
-          "createdAt": { "type": "string", "format": "date-time" }
+          "createdAt": { "type": "string", "format": "date-time" },
+          "transferGroupId": { "type": "string", "format": "uuid", "nullable": true, "description": "Shared by the two legs of an account-to-account transfer." },
+          "transferDirection": { "type": "string", "enum": ["IN", "OUT"], "nullable": true, "description": "Set only on TRANSFER-type transactions: OUT on the debited (source) leg, IN on the credited (destination) leg." }
         }
       },
       "TransactionPage": {
@@ -696,6 +698,7 @@
       "post": {
         "tags": ["Transactions"],
         "summary": "Create a transaction",
+        "description": "Only INCOME and EXPENSE can be created here. Use POST /transactions/transfer for money moved between your own accounts.",
         "requestBody": {
           "required": true,
           "content": {
@@ -706,7 +709,7 @@
                 "properties": {
                   "accountId": { "type": "string", "format": "uuid" },
                   "categoryId": { "type": "string", "format": "uuid" },
-                  "type": { "$ref": "#/components/schemas/TransactionType" },
+                  "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
                   "amount": { "type": "number", "exclusiveMinimum": 0 },
                   "description": { "type": "string" },
                   "date": { "type": "string", "format": "date-time" }
@@ -717,6 +720,49 @@
         },
         "responses": {
           "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transaction" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/transactions/transfer": {
+      "post": {
+        "tags": ["Transactions"],
+        "summary": "Transfer money between two of your own accounts",
+        "description": "Creates a linked pair of TRANSFER transactions sharing a transferGroupId: the source account is debited (transferDirection OUT) and the destination account is credited (transferDirection IN) for the same amount. Deleting either leg deletes both and reverses both balance changes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["fromAccountId", "toAccountId", "amount"],
+                "properties": {
+                  "fromAccountId": { "type": "string", "format": "uuid" },
+                  "toAccountId": { "type": "string", "format": "uuid" },
+                  "amount": { "type": "number", "exclusiveMinimum": 0 },
+                  "description": { "type": "string", "description": "Applied to both legs; defaults to \"Transfer to <account>\" / \"Transfer from <account>\"." },
+                  "date": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "outLeg": { "$ref": "#/components/schemas/Transaction" },
+                    "inLeg": { "$ref": "#/components/schemas/Transaction" }
+                  }
+                }
+              }
+            }
+          },
           "400": { "$ref": "#/components/responses/ValidationError" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
@@ -759,6 +805,7 @@
       "delete": {
         "tags": ["Transactions"],
         "summary": "Delete a transaction",
+        "description": "If this is one leg of an account transfer, its linked leg is deleted too and both account balances are reversed.",
         "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
         "responses": {
           "204": { "description": "Deleted" },
