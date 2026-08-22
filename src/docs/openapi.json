@@ -87,7 +87,7 @@
         "description": "A user-defined statement-import rule: when a transaction description contains `keyword` (case-insensitive), `category` is assigned directly, ahead of the built-in keyword heuristic and any AI suggestion.",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "keyword": { "type": "string", "example": "PayShop" },
+          "keyword": { "type": "string", "example": "PayShap" },
           "categoryId": { "type": "string", "format": "uuid" },
           "categoryName": { "type": "string" },
           "createdAt": { "type": "string", "format": "date-time" }
