@@ -12,6 +12,7 @@
     { "name": "Users" },
     { "name": "Accounts" },
     { "name": "Categories" },
+    { "name": "Category Rules" },
     { "name": "Transactions" },
     { "name": "Budgets" },
     { "name": "Savings Goals" },
@@ -78,6 +79,17 @@
           "id": { "type": "string", "format": "uuid" },
           "name": { "type": "string" },
           "type": { "$ref": "#/components/schemas/CategoryType" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "CategoryRule": {
+        "type": "object",
+        "description": "A user-defined statement-import rule: when a transaction description contains `keyword` (case-insensitive), `category` is assigned directly, ahead of the built-in keyword heuristic and any AI suggestion.",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "keyword": { "type": "string", "example": "PayShop" },
+          "categoryId": { "type": "string", "format": "uuid" },
+          "categoryName": { "type": "string" },
           "createdAt": { "type": "string", "format": "date-time" }
         }
       },
@@ -560,6 +572,75 @@
       "delete": {
         "tags": ["Categories"],
         "summary": "Delete a category",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/category-rules": {
+      "get": {
+        "tags": ["Category Rules"],
+        "summary": "List category rules",
+        "description": "Rules used to auto-categorize statement imports: when a transaction description contains a rule's keyword (case-insensitive), that rule's category is assigned directly.",
+        "responses": {
+          "200": { "description": "Category rules", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/CategoryRule" } } } } }
+        }
+      },
+      "post": {
+        "tags": ["Category Rules"],
+        "summary": "Create a category rule",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["keyword", "categoryId"],
+                "properties": {
+                  "keyword": { "type": "string", "maxLength": 100 },
+                  "categoryId": { "type": "string", "format": "uuid" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryRule" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "A rule for this keyword already exists", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/category-rules/{id}": {
+      "patch": {
+        "tags": ["Category Rules"],
+        "summary": "Update a category rule",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "keyword": { "type": "string", "maxLength": 100 },
+                  "categoryId": { "type": "string", "format": "uuid" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryRule" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "A rule for this keyword already exists", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      },
+      "delete": {
+        "tags": ["Category Rules"],
+        "summary": "Delete a category rule",
         "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
         "responses": {
           "204": { "description": "Deleted" },

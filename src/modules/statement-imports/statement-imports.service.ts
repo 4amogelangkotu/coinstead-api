@@ -122,6 +122,28 @@ function guessCategoryFromDescription(description: string, type: "INCOME" | "EXP
   return match?.category ?? null;
 }
 
+interface CategoryRule {
+  keyword: string;
+  category: { name: string };
+}
+
+// User-defined rules take priority over every other categorization source (existing
+// category names, the built-in keyword list, and the AI suggestion) — they're an
+// explicit, intentional override, applied uniformly regardless of parse method.
+// First rule to match a description wins; ties broken by creation order.
+function applyCategoryRules<T extends { description: string; suggestedCategory: string | null }>(
+  transactions: T[],
+  rules: CategoryRule[]
+): T[] {
+  if (rules.length === 0) return transactions;
+
+  return transactions.map((t) => {
+    const lowerDescription = t.description.toLowerCase();
+    const match = rules.find((r) => lowerDescription.includes(r.keyword.toLowerCase()));
+    return match ? { ...t, suggestedCategory: match.category.name } : t;
+  });
+}
+
 async function extractLocally(pdfBuffer: Buffer, categoryNames: string[]): Promise<RawExtractedTransaction[]> {
   const extracted = await extractTransactionsLocally(pdfBuffer);
   if (extracted.length === 0) {
@@ -230,18 +252,23 @@ export async function parseStatement(
     methodUsed = isClaudeAvailable() ? "claude" : "local";
   }
 
-  const categories = await prisma.category.findMany({ where: { userId } });
+  const [categories, categoryRules] = await Promise.all([
+    prisma.category.findMany({ where: { userId } }),
+    prisma.categoryRule.findMany({ where: { userId }, include: { category: true }, orderBy: { createdAt: "asc" } }),
+  ]);
   const categoryNames = categories.map((c) => c.name);
 
-  const extracted = isCsv(originalFilename)
+  const extractedRaw = isCsv(originalFilename)
     ? await extractFromCsv(fileBuffer.toString("utf-8"), categoryNames, methodUsed)
     : methodUsed === "claude"
       ? await extractWithClaude(fileBuffer, categoryNames)
       : await extractLocally(fileBuffer, categoryNames);
 
-  if (extracted.length === 0) {
+  if (extractedRaw.length === 0) {
     throw new ApiError(422, "No transactions were found in this statement");
   }
+
+  const extracted = applyCategoryRules(extractedRaw, categoryRules);
 
   const categoryByName = new Map(categories.map((c) => [c.name.toLowerCase(), c]));
 

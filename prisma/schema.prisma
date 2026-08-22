@@ -55,6 +55,7 @@ model User {
   budgets                Budget[]
   recurringTransactions  RecurringTransaction[]
   savingsGoals           SavingsGoal[]
+  categoryRules          CategoryRule[]
 }
 
 model Account {
@@ -85,6 +86,7 @@ model Category {
   transactions          Transaction[]
   budgets               Budget[]
   recurringTransactions RecurringTransaction[]
+  categoryRules         CategoryRule[]
 
   @@unique([userId, name])
   @@index([userId])
@@ -140,6 +142,23 @@ model SavingsGoal {
 
   @@index([userId])
   @@index([accountId])
+}
+
+// A user-defined rule for the statement-import categorizer: when a transaction
+// description contains `keyword` (case-insensitive), it's assigned `category`
+// directly, ahead of the built-in keyword heuristic and AI suggestion.
+model CategoryRule {
+  id         String   @id @default(uuid())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  keyword    String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  categoryId String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, keyword])
+  @@index([userId])
+  @@index([categoryId])
 }
 
 model RecurringTransaction {
