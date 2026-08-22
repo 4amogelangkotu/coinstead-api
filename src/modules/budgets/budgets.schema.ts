@@ -1,23 +1,39 @@
 import { z } from "zod";
 
-const budgetPeriods = ["WEEKLY", "MONTHLY", "YEARLY"] as const;
+const budgetPeriods = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY", "CUSTOM"] as const;
 
 export const createBudgetSchema = z.object({
-  body: z.object({
-    categoryId: z.string().uuid(),
-    amount: z.number().positive(),
-    period: z.enum(budgetPeriods),
-    startDate: z.string().datetime().optional(),
-  }),
+  body: z
+    .object({
+      categoryId: z.string().uuid(),
+      amount: z.number().positive(),
+      period: z.enum(budgetPeriods),
+      startDate: z.string().datetime().optional(),
+      endDate: z.string().datetime().optional(),
+    })
+    .refine((data) => data.period !== "CUSTOM" || !!data.endDate, {
+      message: "endDate is required for a CUSTOM period",
+      path: ["endDate"],
+    })
+    .refine((data) => !data.endDate || !data.startDate || new Date(data.endDate) > new Date(data.startDate), {
+      message: "endDate must be after startDate",
+      path: ["endDate"],
+    }),
   params: z.object({}).optional(),
   query: z.object({}).optional(),
 });
 
 export const updateBudgetSchema = z.object({
-  body: z.object({
-    amount: z.number().positive().optional(),
-    period: z.enum(budgetPeriods).optional(),
-  }),
+  body: z
+    .object({
+      amount: z.number().positive().optional(),
+      period: z.enum(budgetPeriods).optional(),
+      endDate: z.string().datetime().nullable().optional(),
+    })
+    .refine((data) => data.period !== "CUSTOM" || !!data.endDate, {
+      message: "endDate is required when changing the period to CUSTOM",
+      path: ["endDate"],
+    }),
   params: z.object({ id: z.string().uuid() }),
   query: z.object({}).optional(),
 });

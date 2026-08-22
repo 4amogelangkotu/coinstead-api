@@ -124,7 +124,8 @@
       },
       "BudgetPeriod": {
         "type": "string",
-        "enum": ["WEEKLY", "MONTHLY", "YEARLY"]
+        "enum": ["DAILY", "WEEKLY", "MONTHLY", "YEARLY", "CUSTOM"],
+        "description": "CUSTOM is a one-off date range (e.g. a weekend trip or event) rather than a recurring cycle, and requires endDate."
       },
       "Budget": {
         "type": "object",
@@ -135,9 +136,10 @@
           "amount": { "type": "string", "example": "500" },
           "period": { "$ref": "#/components/schemas/BudgetPeriod" },
           "startDate": { "type": "string", "format": "date-time" },
+          "endDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Only meaningful (and required) when period is CUSTOM." },
           "currentPeriod": {
             "type": "object",
-            "description": "For a MONTHLY budget, starts on the user's budgetCycleStartDay rather than always the 1st.",
+            "description": "For a MONTHLY budget, starts on the user's budgetCycleStartDay rather than always the 1st. For CUSTOM, this is exactly [startDate, endDate].",
             "properties": {
               "start": { "type": "string", "format": "date-time" },
               "end": { "type": "string", "format": "date-time" }
@@ -862,7 +864,8 @@
                   "categoryId": { "type": "string", "format": "uuid" },
                   "amount": { "type": "number", "exclusiveMinimum": 0 },
                   "period": { "$ref": "#/components/schemas/BudgetPeriod" },
-                  "startDate": { "type": "string", "format": "date-time" }
+                  "startDate": { "type": "string", "format": "date-time" },
+                  "endDate": { "type": "string", "format": "date-time", "description": "Required if period is CUSTOM." }
                 }
               }
             }
@@ -895,7 +898,8 @@
                 "type": "object",
                 "properties": {
                   "amount": { "type": "number", "exclusiveMinimum": 0 },
-                  "period": { "$ref": "#/components/schemas/BudgetPeriod" }
+                  "period": { "$ref": "#/components/schemas/BudgetPeriod" },
+                  "endDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Required if period is (or is being changed to) CUSTOM." }
                 }
               }
             }

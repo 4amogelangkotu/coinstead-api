@@ -9,16 +9,18 @@ function periodStart(period: string, from: Date, cycleStartDay: number): Date {
   if (period === "WEEKLY") {
     const day = d.getDay();
     d.setDate(d.getDate() - day);
-  } else {
+  } else if (period === "YEARLY") {
     d.setMonth(0, 1);
   }
+  // DAILY needs no adjustment beyond zeroing the time below.
   d.setHours(0, 0, 0, 0);
   return d;
 }
 
 function periodEnd(period: string, start: Date): Date {
   const d = new Date(start);
-  if (period === "WEEKLY") d.setDate(d.getDate() + 7);
+  if (period === "DAILY") d.setDate(d.getDate() + 1);
+  else if (period === "WEEKLY") d.setDate(d.getDate() + 7);
   else if (period === "MONTHLY") d.setMonth(d.getMonth() + 1);
   else d.setFullYear(d.getFullYear() + 1);
   return d;
@@ -39,15 +41,20 @@ export async function listBudgetsWithProgress(userId: string) {
 
   return Promise.all(
     budgets.map(async (budget) => {
-      const start = periodStart(budget.period, now, cycleStartDay);
-      const end = periodEnd(budget.period, start);
+      // A CUSTOM budget (e.g. a weekend trip) has its own fixed date range instead
+      // of a recurring cycle computed from "now".
+      const start = budget.period === "CUSTOM" ? budget.startDate : periodStart(budget.period, now, cycleStartDay);
+      const end = budget.period === "CUSTOM" ? (budget.endDate ?? start) : periodEnd(budget.period, start);
 
+      // CUSTOM's end is the user's own endDate (an inclusive endpoint, typically
+      // end-of-day), not a computed next-cycle boundary — so it needs <= rather
+      // than the exclusive < used for the recurring periods.
       const spent = await prisma.transaction.aggregate({
         where: {
           userId,
           categoryId: budget.categoryId,
           type: "EXPENSE",
-          date: { gte: start, lt: end },
+          date: budget.period === "CUSTOM" ? { gte: start, lte: end } : { gte: start, lt: end },
         },
         _sum: { amount: true },
       });
@@ -74,7 +81,7 @@ export async function getBudget(userId: string, id: string) {
 
 export async function createBudget(
   userId: string,
-  data: { categoryId: string; amount: number; period: string; startDate?: string }
+  data: { categoryId: string; amount: number; period: string; startDate?: string; endDate?: string }
 ) {
   const category = await prisma.category.findFirst({ where: { id: data.categoryId, userId } });
   if (!category) throw new ApiError(404, "Category not found");
@@ -86,15 +93,24 @@ export async function createBudget(
       amount: data.amount,
       period: data.period as never,
       startDate: data.startDate ? new Date(data.startDate) : undefined,
+      endDate: data.endDate ? new Date(data.endDate) : undefined,
     },
   });
 }
 
-export async function updateBudget(userId: string, id: string, data: { amount?: number; period?: string }) {
+export async function updateBudget(
+  userId: string,
+  id: string,
+  data: { amount?: number; period?: string; endDate?: string | null }
+) {
   await getBudget(userId, id);
   return prisma.budget.update({
     where: { id },
-    data: { amount: data.amount, period: data.period as never },
+    data: {
+      amount: data.amount,
+      period: data.period as never,
+      endDate: data.endDate === undefined ? undefined : data.endDate ? new Date(data.endDate) : null,
+    },
   });
 }
 
