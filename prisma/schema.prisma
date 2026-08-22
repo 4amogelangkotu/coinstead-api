@@ -61,6 +61,7 @@ model User {
   recurringTransactions  RecurringTransaction[]
   savingsGoals           SavingsGoal[]
   categoryRules          CategoryRule[]
+  shoppingLists          ShoppingList[]
 }
 
 model Account {
@@ -189,4 +190,29 @@ model RecurringTransaction {
 
   @@index([userId])
   @@index([nextRunDate, active])
+}
+
+model ShoppingList {
+  id        String   @id @default(uuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items ShoppingListItem[]
+
+  @@index([userId])
+}
+
+model ShoppingListItem {
+  id             String       @id @default(uuid())
+  list           ShoppingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  listId         String
+  name           String
+  estimatedPrice Decimal?     @db.Decimal(14, 2)
+  checked        Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([listId])
 }

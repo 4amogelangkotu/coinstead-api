@@ -165,6 +165,29 @@
           "onTrack": { "type": "boolean", "nullable": true, "description": "Null when the goal has no targetDate." }
         }
       },
+      "ShoppingListItem": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "estimatedPrice": { "type": "number", "nullable": true },
+          "checked": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ShoppingList": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ShoppingListItem" } },
+          "itemCount": { "type": "integer" },
+          "checkedCount": { "type": "integer" },
+          "estimatedTotal": { "type": "number", "description": "Sum of estimatedPrice across all items (unpriced items count as 0)." }
+        }
+      },
       "RecurringFrequency": {
         "type": "string",
         "enum": ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"]
@@ -966,6 +989,148 @@
         "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
         "responses": {
           "204": { "description": "Deleted" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/shopping-lists": {
+      "get": {
+        "tags": ["Shopping Lists"],
+        "summary": "List shopping lists",
+        "responses": {
+          "200": { "description": "Shopping lists", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ShoppingList" } } } } }
+        }
+      },
+      "post": {
+        "tags": ["Shopping Lists"],
+        "summary": "Create a shopping list",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" }
+        }
+      }
+    },
+    "/shopping-lists/{id}": {
+      "get": {
+        "tags": ["Shopping Lists"],
+        "summary": "Get a shopping list",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "Shopping list", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "patch": {
+        "tags": ["Shopping Lists"],
+        "summary": "Rename a shopping list",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } } }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Shopping Lists"],
+        "summary": "Delete a shopping list",
+        "description": "Also deletes all of its items.",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/shopping-lists/{id}/items": {
+      "post": {
+        "tags": ["Shopping Lists"],
+        "summary": "Add an item to a shopping list",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "estimatedPrice": { "type": "number", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "The updated shopping list", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/shopping-lists/{id}/items/{itemId}": {
+      "patch": {
+        "tags": ["Shopping Lists"],
+        "summary": "Update a shopping list item",
+        "description": "Used to rename an item, change its price, or toggle checked.",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdParam" },
+          { "name": "itemId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string" },
+                  "estimatedPrice": { "type": "number", "minimum": 0, "nullable": true },
+                  "checked": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "The updated shopping list", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Shopping Lists"],
+        "summary": "Delete a shopping list item",
+        "parameters": [
+          { "$ref": "#/components/parameters/IdParam" },
+          { "name": "itemId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "The updated shopping list", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/shopping-lists/{id}/items/clear-checked": {
+      "post": {
+        "tags": ["Shopping Lists"],
+        "summary": "Remove all checked items from a shopping list",
+        "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
+        "responses": {
+          "200": { "description": "The updated shopping list", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
