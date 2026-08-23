@@ -5,7 +5,9 @@ const budgetPeriods = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY", "CUSTOM"] as cons
 export const createBudgetSchema = z.object({
   body: z
     .object({
-      categoryId: z.string().uuid(),
+      name: z.string().trim().min(1).max(100),
+      description: z.string().trim().max(500).optional(),
+      categoryIds: z.array(z.string().uuid()).min(1),
       amount: z.number().positive(),
       period: z.enum(budgetPeriods),
       startDate: z.string().datetime().optional(),
@@ -26,6 +28,9 @@ export const createBudgetSchema = z.object({
 export const updateBudgetSchema = z.object({
   body: z
     .object({
+      name: z.string().trim().min(1).max(100).optional(),
+      description: z.string().trim().max(500).nullable().optional(),
+      categoryIds: z.array(z.string().uuid()).min(1).optional(),
       amount: z.number().positive().optional(),
       period: z.enum(budgetPeriods).optional(),
       endDate: z.string().datetime().nullable().optional(),

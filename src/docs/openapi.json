@@ -136,8 +136,19 @@
         "type": "object",
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "categoryId": { "type": "string", "format": "uuid" },
-          "category": { "$ref": "#/components/schemas/Category" },
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true, "description": "Free-text note, purely informational." },
+          "categories": {
+            "type": "array",
+            "description": "A category can belong to at most one budget at a time.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "format": "uuid" },
+                "name": { "type": "string" }
+              }
+            }
+          },
           "amount": { "type": "string", "example": "500" },
           "period": { "$ref": "#/components/schemas/BudgetPeriod" },
           "startDate": { "type": "string", "format": "date-time" },
@@ -874,9 +885,11 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["categoryId", "amount", "period"],
+                "required": ["name", "categoryIds", "amount", "period"],
                 "properties": {
-                  "categoryId": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string" },
+                  "description": { "type": "string" },
+                  "categoryIds": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1, "description": "Each category may belong to at most one budget at a time." },
                   "amount": { "type": "number", "exclusiveMinimum": 0 },
                   "period": { "$ref": "#/components/schemas/BudgetPeriod" },
                   "startDate": { "type": "string", "format": "date-time" },
@@ -888,7 +901,8 @@
         },
         "responses": {
           "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Budget" } } } },
-          "400": { "$ref": "#/components/responses/ValidationError" }
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "409": { "description": "One or more categories already belong to another budget" }
         }
       }
     },
@@ -912,6 +926,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string", "nullable": true },
+                  "categoryIds": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1, "description": "Replaces the budget's full category list." },
                   "amount": { "type": "number", "exclusiveMinimum": 0 },
                   "period": { "$ref": "#/components/schemas/BudgetPeriod" },
                   "endDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Required if period is (or is being changed to) CUSTOM." }
@@ -922,7 +939,8 @@
         },
         "responses": {
           "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Budget" } } } },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "One or more categories already belong to another budget" }
         }
       },
       "delete": {

@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
 import { financialMonthStart } from "../../utils/financialMonth";
@@ -26,11 +27,39 @@ function periodEnd(period: string, start: Date): Date {
   return d;
 }
 
+type BudgetWithCategories = Prisma.BudgetGetPayload<{ include: { categories: { include: { category: true } } } }>;
+
+function serialize(budget: BudgetWithCategories) {
+  return {
+    id: budget.id,
+    name: budget.name,
+    description: budget.description,
+    amount: budget.amount,
+    period: budget.period,
+    startDate: budget.startDate,
+    endDate: budget.endDate,
+    createdAt: budget.createdAt,
+    updatedAt: budget.updatedAt,
+    categories: budget.categories.map((bc) => ({ id: bc.category.id, name: bc.category.name })),
+  };
+}
+
+// A category may only belong to one budget at a time, so spend is never
+// double-counted across two budgets' progress. Excludes the given budget
+// itself (used when editing a budget's own category list).
+async function findCategoriesAlreadyBudgeted(categoryIds: string[], excludeBudgetId?: string) {
+  const rows = await prisma.budgetCategory.findMany({
+    where: { categoryId: { in: categoryIds }, budgetId: excludeBudgetId ? { not: excludeBudgetId } : undefined },
+    include: { category: true },
+  });
+  return rows.map((r) => r.category.name);
+}
+
 export async function listBudgetsWithProgress(userId: string) {
   const [budgets, user] = await Promise.all([
     prisma.budget.findMany({
       where: { userId },
-      include: { category: true },
+      include: { categories: { include: { category: true } } },
       orderBy: { createdAt: "asc" },
     }),
     prisma.user.findUnique({ where: { id: userId }, select: { budgetCycleStartDay: true } }),
@@ -45,25 +74,29 @@ export async function listBudgetsWithProgress(userId: string) {
       // of a recurring cycle computed from "now".
       const start = budget.period === "CUSTOM" ? budget.startDate : periodStart(budget.period, now, cycleStartDay);
       const end = budget.period === "CUSTOM" ? (budget.endDate ?? start) : periodEnd(budget.period, start);
+      const categoryIds = budget.categories.map((bc) => bc.categoryId);
 
       // CUSTOM's end is the user's own endDate (an inclusive endpoint, typically
       // end-of-day), not a computed next-cycle boundary — so it needs <= rather
       // than the exclusive < used for the recurring periods.
-      const spent = await prisma.transaction.aggregate({
-        where: {
-          userId,
-          categoryId: budget.categoryId,
-          type: "EXPENSE",
-          date: budget.period === "CUSTOM" ? { gte: start, lte: end } : { gte: start, lt: end },
-        },
-        _sum: { amount: true },
-      });
+      const spent =
+        categoryIds.length === 0
+          ? null
+          : await prisma.transaction.aggregate({
+              where: {
+                userId,
+                categoryId: { in: categoryIds },
+                type: "EXPENSE",
+                date: budget.period === "CUSTOM" ? { gte: start, lte: end } : { gte: start, lt: end },
+              },
+              _sum: { amount: true },
+            });
 
-      const spentAmount = Number(spent._sum.amount ?? 0);
+      const spentAmount = Number(spent?._sum.amount ?? 0);
       const budgetAmount = Number(budget.amount);
 
       return {
-        ...budget,
+        ...serialize(budget),
         currentPeriod: { start, end },
         spent: spentAmount,
         remaining: budgetAmount - spentAmount,
@@ -73,48 +106,101 @@ export async function listBudgetsWithProgress(userId: string) {
   );
 }
 
-export async function getBudget(userId: string, id: string) {
-  const budget = await prisma.budget.findFirst({ where: { id, userId } });
+async function findBudget(userId: string, id: string) {
+  const budget = await prisma.budget.findFirst({
+    where: { id, userId },
+    include: { categories: { include: { category: true } } },
+  });
   if (!budget) throw new ApiError(404, "Budget not found");
   return budget;
 }
 
+export async function getBudget(userId: string, id: string) {
+  return serialize(await findBudget(userId, id));
+}
+
 export async function createBudget(
   userId: string,
-  data: { categoryId: string; amount: number; period: string; startDate?: string; endDate?: string }
+  data: {
+    name: string;
+    description?: string;
+    categoryIds: string[];
+    amount: number;
+    period: string;
+    startDate?: string;
+    endDate?: string;
+  }
 ) {
-  const category = await prisma.category.findFirst({ where: { id: data.categoryId, userId } });
-  if (!category) throw new ApiError(404, "Category not found");
+  const categories = await prisma.category.findMany({ where: { id: { in: data.categoryIds }, userId } });
+  if (categories.length !== data.categoryIds.length) throw new ApiError(404, "One or more categories not found");
 
-  return prisma.budget.create({
+  const alreadyBudgeted = await findCategoriesAlreadyBudgeted(data.categoryIds);
+  if (alreadyBudgeted.length > 0) {
+    throw new ApiError(409, `Already part of another budget: ${alreadyBudgeted.join(", ")}`);
+  }
+
+  const budget = await prisma.budget.create({
     data: {
       userId,
-      categoryId: data.categoryId,
+      name: data.name,
+      description: data.description,
       amount: data.amount,
       period: data.period as never,
       startDate: data.startDate ? new Date(data.startDate) : undefined,
       endDate: data.endDate ? new Date(data.endDate) : undefined,
+      categories: { create: data.categoryIds.map((categoryId) => ({ categoryId })) },
     },
+    include: { categories: { include: { category: true } } },
   });
+  return serialize(budget);
 }
 
 export async function updateBudget(
   userId: string,
   id: string,
-  data: { amount?: number; period?: string; endDate?: string | null }
+  data: {
+    name?: string;
+    description?: string | null;
+    categoryIds?: string[];
+    amount?: number;
+    period?: string;
+    endDate?: string | null;
+  }
 ) {
-  await getBudget(userId, id);
-  return prisma.budget.update({
-    where: { id },
-    data: {
-      amount: data.amount,
-      period: data.period as never,
-      endDate: data.endDate === undefined ? undefined : data.endDate ? new Date(data.endDate) : null,
-    },
+  await findBudget(userId, id);
+
+  if (data.categoryIds) {
+    const categories = await prisma.category.findMany({ where: { id: { in: data.categoryIds }, userId } });
+    if (categories.length !== data.categoryIds.length) throw new ApiError(404, "One or more categories not found");
+
+    const alreadyBudgeted = await findCategoriesAlreadyBudgeted(data.categoryIds, id);
+    if (alreadyBudgeted.length > 0) {
+      throw new ApiError(409, `Already part of another budget: ${alreadyBudgeted.join(", ")}`);
+    }
+  }
+
+  const budget = await prisma.$transaction(async (tx) => {
+    if (data.categoryIds) {
+      await tx.budgetCategory.deleteMany({ where: { budgetId: id } });
+      await tx.budgetCategory.createMany({ data: data.categoryIds.map((categoryId) => ({ budgetId: id, categoryId })) });
+    }
+
+    return tx.budget.update({
+      where: { id },
+      data: {
+        name: data.name,
+        description: data.description,
+        amount: data.amount,
+        period: data.period as never,
+        endDate: data.endDate === undefined ? undefined : data.endDate ? new Date(data.endDate) : null,
+      },
+      include: { categories: { include: { category: true } } },
+    });
   });
+  return serialize(budget);
 }
 
 export async function deleteBudget(userId: string, id: string) {
-  await getBudget(userId, id);
+  await findBudget(userId, id);
   await prisma.budget.delete({ where: { id } });
 }
