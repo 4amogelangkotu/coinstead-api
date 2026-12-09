@@ -85,9 +85,9 @@ Flow:
 
 ## Deployment
 
-Live at `https://coinstead-api.vercel.app`, deployed via `vercel --prod` (Vercel auto-detects Express and deploys `src/app.ts` — which has both a named and default export — as a single Node.js Function; no `vercel.json` rewrites needed). `vercel.json` only sets `maxDuration: 60` in case Claude-assisted parsing runs long. Production env vars (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`) are set via `vercel env add`; `ANTHROPIC_API_KEY` is left unset, same as local, so it runs on the local parser only. `package.json`'s `postinstall` runs `prisma generate` so the client exists before the function bundles.
+Live at `https://coinstead-api.vercel.app` (Vercel auto-detects Express and deploys `src/app.ts` — which has both a named and default export — as a single Node.js Function; no `vercel.json` rewrites needed). `vercel.json` only sets `maxDuration: 60` in case Claude-assisted parsing runs long. Production env vars (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`) are set via `vercel env add`; `ANTHROPIC_API_KEY` is left unset, same as local, so it runs on the local parser only. `package.json`'s `postinstall` runs `prisma generate` so the client exists before the function bundles.
 
-The GitHub repo isn't connected for auto-deploy-on-push (Vercel couldn't access it during `vercel link` — likely needs the GitHub App authorized for this repo via the Vercel dashboard). Until then, redeploy manually with `vercel --prod` after pushing.
+The GitHub repo is connected to the Vercel project: pushes to `main` deploy to production, and pushes to other branches build a preview. `vercel --prod` still works for a manual deploy. Database migrations do not run on deploy; run them deliberately against production.
 
 ## Roadmap ideas
 
