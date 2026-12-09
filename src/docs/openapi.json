@@ -1,8 +1,8 @@
 {
   "openapi": "3.0.3",
   "info": {
-    "title": "Personal Budgeting API",
-    "description": "API for accounts, transactions, categories, budgets, recurring transactions, reports, and bank statement imports.\n\nMost endpoints require a bearer token obtained from `/auth/login` or `/auth/register`. Click **Authorize** and paste the token (without the `Bearer ` prefix) to try protected endpoints.",
+    "title": "Coinstead API",
+    "description": "Coinstead — your household's money, in one place.\n\nAPI for accounts, transactions and transfers, categories and category rules, budgets, savings goals, shopping lists, recurring transactions, reports, and bank statement imports.\n\nMost endpoints require a bearer token obtained from `/auth/login` or `/auth/register`. Click **Authorize** and paste the token (without the `Bearer ` prefix) to try protected endpoints.",
     "version": "1.0.0"
   },
   "servers": [{ "url": "/api/v1" }],

@@ -1,7 +1,7 @@
 {
-  "name": "personal-budgeting-api",
+  "name": "coinstead-api",
   "version": "0.1.0",
-  "description": "Personal budgeting system API (accounts, transactions, categories, budgets, recurring transactions, reports)",
+  "description": "Coinstead API: accounts, transactions and transfers, budgets, savings goals, shopping lists, recurring transactions, reports and bank statement import",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
