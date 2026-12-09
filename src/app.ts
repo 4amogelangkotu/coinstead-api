@@ -12,7 +12,7 @@ export const app = express();
 // swagger-ui-express serves inline <script>/<style> tags, which helmet's default CSP blocks.
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors());
-app.use(morgan("dev"));
+if (process.env.NODE_ENV !== "test") app.use(morgan("dev"));
 app.use(express.json());
 
 app.get("/health", (_req, res) => res.json({ status: "ok" }));

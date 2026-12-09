@@ -83,6 +83,21 @@ Flow:
 2. `POST /statement-imports/parse` — multipart form with `accountId`, optional `method`, and a PDF `file` (max 4MB — kept under Vercel's 4.5MB request body limit; raise it if self-hosting elsewhere). Response is a **preview only** (includes which `method` actually ran) — nothing is saved. Each row is flagged `isDuplicate: true` if an existing transaction on the same account matches by date + amount + type.
 3. `POST /statement-imports/commit` — takes `accountId` and the (client-reviewed/edited) `transactions` array and creates them in a single transaction, updating the account balance.
 
+## Testing
+
+```bash
+npm test                  # unit tests (test/unit): pure logic, no database
+npm run test:integration  # integration tests (test/integration): needs Docker
+npm run test:all          # both
+npm run lint              # typecheck src and tests
+```
+
+Integration tests run the real Express app against a throwaway Postgres 16 container (`coinstead-api-test-db`, port 54329). The global setup starts it, applies the migrations with `prisma migrate deploy`, and stops it afterwards; set `KEEP_TEST_DB=1` to leave it running. To use your own Postgres instead, set `TEST_DATABASE_URL`.
+
+Every test empties the database first, so the tests refuse to start unless the database host is `localhost`, `127.0.0.1` or `::1`. They never read the Supabase `DATABASE_URL` in `.env`: the test configs set their own, and dotenv does not override a variable that is already set. Tests run with `TZ=UTC` to match Vercel.
+
+Known bugs are pinned as `it.fails` (asserting the correct behaviour, expected to fail until fixed; change it to `it` when the fix lands) or `it.todo` where the fix needs a design decision.
+
 ## Deployment
 
 Live at `https://coinstead-api.vercel.app` (Vercel auto-detects Express and deploys `src/app.ts` — which has both a named and default export — as a single Node.js Function; no `vercel.json` rewrites needed). `vercel.json` only sets `maxDuration: 60` in case Claude-assisted parsing runs long. Production env vars (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`) are set via `vercel env add`; `ANTHROPIC_API_KEY` is left unset, same as local, so it runs on the local parser only. `package.json`'s `postinstall` runs `prisma generate` so the client exists before the function bundles.

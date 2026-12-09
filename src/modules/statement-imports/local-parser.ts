@@ -77,7 +77,11 @@ function parseMoney(token: string): number {
 export async function extractTransactionsLocally(pdfBuffer: Buffer): Promise<LocalExtractedTransaction[]> {
   const pdf = await getDocumentProxy(new Uint8Array(pdfBuffer));
   const { text } = await extractText(pdf, { mergePages: true });
+  return extractTransactionsFromText(text);
+}
 
+// The line-by-line heuristic, split from PDF extraction so it can be tested on plain text.
+export function extractTransactionsFromText(text: string): LocalExtractedTransaction[] {
   const transactions: LocalExtractedTransaction[] = [];
 
   for (const rawLine of text.split("\n")) {
