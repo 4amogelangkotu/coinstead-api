@@ -1,32 +1,32 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// vercel.json mistakes only show up at deploy time, so pin the rules from
-// Vercel's schedules docs that would break the keep-alive job.
-const vercelJson = JSON.parse(readFileSync(join(__dirname, "../../vercel.json"), "utf8"));
+// vercel.json mistakes only show up at deploy time, so pin what the
+// keep-alive job depends on.
+const root = join(__dirname, "../..");
+const vercelJson = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8"));
 
 describe("vercel.json keep-alive schedule", () => {
   const schedule = vercelJson.schedules?.["keep-alive"];
 
-  it("runs daily, which is well inside Supabase's one-week pause window", () => {
+  it("runs daily, well inside Supabase's one-week pause window", () => {
     expect(schedule).toBeDefined();
     expect(schedule.schedule).toBe("0 6 * * *");
   });
 
-  it("targets a private function, not a public path", () => {
-    expect(schedule.function).toBe("api/keep-alive");
-    expect(schedule.path).toBeUndefined();
-    expect(schedule.topic).toBeUndefined();
+  it("calls the Express keep-alive route by POST", () => {
+    expect(schedule.path).toBe("/internal/keep-alive");
+    expect(schedule.requestMethod).toBe("POST");
+    expect(schedule.function).toBeUndefined();
   });
+});
 
-  it("gives that function the schedule trigger as its only trigger", () => {
-    const fn = vercelJson.functions?.["api/keep-alive.ts"];
-    expect(fn?.experimentalTriggers).toEqual([{ type: "schedule/v1beta" }]);
-  });
-
-  it("has no route or rewrite exposing the function", () => {
-    expect(JSON.stringify(vercelJson.routes ?? [])).not.toContain("keep-alive");
-    expect(JSON.stringify(vercelJson.rewrites ?? [])).not.toContain("keep-alive");
+describe("Vercel routing", () => {
+  // Regression: on 11 December 2026 an api/ folder (a separate scheduled
+  // function) made Vercel route every /api/* request to that folder, so all of
+  // the Express app's /api/v1 endpoints returned 404 in production.
+  it("has no api/ folder that would shadow the app's /api/v1 routes", () => {
+    expect(existsSync(join(root, "api"))).toBe(false);
   });
 });

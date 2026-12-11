@@ -15,6 +15,8 @@ export interface Api {
   post<T = any>(path: string, body?: unknown, token?: string): Promise<ApiResponse<T>>;
   patch<T = any>(path: string, body?: unknown, token?: string): Promise<ApiResponse<T>>;
   delete<T = any>(path: string, token?: string): Promise<ApiResponse<T>>;
+  /** The test server's origin (no /api/v1), for routes outside the API. */
+  origin(): string;
 }
 
 async function resetDatabase() {
@@ -32,13 +34,15 @@ async function resetDatabase() {
  */
 export function useTestApi(): Api {
   let server: Server;
+  let origin = "";
   let baseUrl = "";
 
   beforeAll(async () => {
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
     });
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    baseUrl = `${origin}/api/v1`;
   });
 
   beforeEach(resetDatabase);
@@ -66,6 +70,7 @@ export function useTestApi(): Api {
     post: (path, body, token) => request("POST", path, body, token),
     patch: (path, body, token) => request("PATCH", path, body, token),
     delete: (path, token) => request("DELETE", path, undefined, token),
+    origin: () => origin,
   };
 }
 

@@ -23,6 +23,7 @@ export default defineConfig({
       DIRECT_URL: databaseUrl,
       JWT_SECRET: "integration-test-secret",
       JWT_EXPIRES_IN: "1h",
+      CRON_SECRET: "integration-test-cron-secret",
       ANTHROPIC_API_KEY: "",
     },
   },

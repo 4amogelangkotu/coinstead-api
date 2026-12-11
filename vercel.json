@@ -3,16 +3,14 @@
   "functions": {
     "src/app.ts": {
       "maxDuration": 60
-    },
-    "api/keep-alive.ts": {
-      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     }
   },
   "schedules": {
     "keep-alive": {
       "schedule": "0 6 * * *",
       "timezone": "Africa/Johannesburg",
-      "function": "api/keep-alive"
+      "path": "/internal/keep-alive",
+      "requestMethod": "POST"
     }
   }
 }
