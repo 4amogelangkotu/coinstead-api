@@ -46,15 +46,33 @@ export async function changePassword(userId: string, currentPassword: string, ne
   await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
 }
 
+/**
+ * Everything the user owns, as stored. test/integration/export.test.ts fails
+ * when a model with a userId is added to the schema but not to this export.
+ * Child rows ride inside their parent: a budget's categoryIds, a shopping
+ * list's items. The password hash is never included.
+ */
 export async function exportUserData(userId: string) {
-  const [user, accounts, categories, transactions, budgets, recurringTransactions] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId } }),
-    prisma.account.findMany({ where: { userId } }),
-    prisma.category.findMany({ where: { userId } }),
-    prisma.transaction.findMany({ where: { userId }, orderBy: { date: "desc" } }),
-    prisma.budget.findMany({ where: { userId } }),
-    prisma.recurringTransaction.findMany({ where: { userId } }),
-  ]);
+  const [user, accounts, categories, transactions, budgets, savingsGoals, categoryRules, recurringTransactions, shoppingLists] =
+    await Promise.all([
+      prisma.user.findUnique({ where: { id: userId } }),
+      prisma.account.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
+      prisma.category.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
+      prisma.transaction.findMany({ where: { userId }, orderBy: { date: "desc" } }),
+      prisma.budget.findMany({
+        where: { userId },
+        include: { categories: { select: { categoryId: true } } },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.savingsGoal.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
+      prisma.categoryRule.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
+      prisma.recurringTransaction.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
+      prisma.shoppingList.findMany({
+        where: { userId },
+        include: { items: { orderBy: { createdAt: "asc" } } },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
 
   if (!user) throw new ApiError(404, "User not found");
 
@@ -71,7 +89,13 @@ export async function exportUserData(userId: string) {
     accounts,
     categories,
     transactions,
-    budgets,
+    budgets: budgets.map(({ categories: budgetCategories, ...budget }) => ({
+      ...budget,
+      categoryIds: budgetCategories.map((bc) => bc.categoryId),
+    })),
+    savingsGoals,
+    categoryRules,
     recurringTransactions,
+    shoppingLists,
   };
 }

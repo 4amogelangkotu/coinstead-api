@@ -453,7 +453,7 @@
       "get": {
         "tags": ["Users"],
         "summary": "Export all of the current user's data",
-        "description": "Returns every account, category, transaction, budget, and recurring transaction as a single downloadable JSON document.",
+        "description": "Returns everything the user owns as one downloadable JSON document (coinstead-export-YYYY-MM-DD.json): accounts, categories, transactions, budgets with their categoryIds, savings goals, category rules, recurring transactions, and shopping lists with their items. Entries are the stored records, without computed progress. The password hash is never included.",
         "responses": {
           "200": {
             "description": "Full data export",
@@ -467,8 +467,11 @@
                     "accounts": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } },
                     "categories": { "type": "array", "items": { "$ref": "#/components/schemas/Category" } },
                     "transactions": { "type": "array", "items": { "$ref": "#/components/schemas/Transaction" } },
-                    "budgets": { "type": "array", "items": { "$ref": "#/components/schemas/Budget" } },
-                    "recurringTransactions": { "type": "array", "items": { "$ref": "#/components/schemas/RecurringTransaction" } }
+                    "budgets": { "type": "array", "items": { "type": "object" }, "description": "Stored budgets, each with categoryIds." },
+                    "savingsGoals": { "type": "array", "items": { "type": "object" }, "description": "Stored savings goals, including allocatedAmount." },
+                    "categoryRules": { "type": "array", "items": { "type": "object" }, "description": "Keyword to category rules used by statement import." },
+                    "recurringTransactions": { "type": "array", "items": { "$ref": "#/components/schemas/RecurringTransaction" } },
+                    "shoppingLists": { "type": "array", "items": { "type": "object" }, "description": "Shopping lists, each with its items." }
                   }
                 }
               }

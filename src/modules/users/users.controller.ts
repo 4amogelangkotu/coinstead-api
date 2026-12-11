@@ -17,6 +17,7 @@ export async function changePasswordHandler(req: Request, res: Response) {
 
 export async function exportDataHandler(req: Request, res: Response) {
   const data = await usersService.exportUserData(req.user!.sub);
-  res.setHeader("Content-Disposition", `attachment; filename="budgeting-export-${Date.now()}.json"`);
+  const day = new Date().toISOString().slice(0, 10);
+  res.setHeader("Content-Disposition", `attachment; filename="coinstead-export-${day}.json"`);
   res.json(data);
 }
