@@ -100,7 +100,9 @@ Known bugs are pinned as `it.fails` (asserting the correct behaviour, expected t
 
 ## Deployment
 
-Live at `https://coinstead-api.vercel.app` (Vercel auto-detects Express and deploys `src/app.ts` — which has both a named and default export — as a single Node.js Function; no `vercel.json` rewrites needed). `vercel.json` only sets `maxDuration: 60` in case Claude-assisted parsing runs long. Production env vars (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`) are set via `vercel env add`; `ANTHROPIC_API_KEY` is left unset, same as local, so it runs on the local parser only. `package.json`'s `postinstall` runs `prisma generate` so the client exists before the function bundles.
+Live at `https://coinstead-api.vercel.app` (Vercel auto-detects Express and deploys `src/app.ts` — which has both a named and default export — as a single Node.js Function; no `vercel.json` rewrites needed). `vercel.json` sets `maxDuration: 60` in case Claude-assisted parsing runs long, and declares the schedules below. Production env vars (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CRON_SECRET`) are set via `vercel env add`; `ANTHROPIC_API_KEY` is left unset, same as local, so it runs on the local parser only.
+
+Browsers may call the API only from the web app's origins: `coinstead-web.vercel.app`, the old `personal-budgeting-web.vercel.app`, this team's Vercel deployment and preview URLs, and `localhost` (see `src/config/cors.ts`). Add others, such as a custom domain, with `CORS_ALLOWED_ORIGINS` (comma-separated). Requests without an `Origin` header, such as curl and the scheduler, are unaffected. `package.json`'s `postinstall` runs `prisma generate` so the client exists before the function bundles.
 
 The GitHub repo is connected to the Vercel project: pushes to `main` deploy to production, and pushes to other branches build a preview. `vercel --prod` still works for a manual deploy. Database migrations do not run on deploy; run them deliberately against production.
 
