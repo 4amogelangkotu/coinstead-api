@@ -104,6 +104,8 @@ Live at `https://coinstead-api.vercel.app` (Vercel auto-detects Express and depl
 
 The GitHub repo is connected to the Vercel project: pushes to `main` deploy to production, and pushes to other branches build a preview. `vercel --prod` still works for a manual deploy. Database migrations do not run on deploy; run them deliberately against production.
 
+Supabase's free plan pauses a project after about a week with no database activity. To prevent that, the `keep-alive` schedule in `vercel.json` runs `api/keep-alive.ts` daily at 06:00 Johannesburg time; it counts users and writes nothing. It is a private scheduled function (no public URL). Check it with `npx vercel@latest schedules executions list keep-alive --since 7d`, or run it now with `npx vercel@latest schedules invoke keep-alive`.
+
 ## Roadmap ideas
 
 - Automated scheduler to call the recurring-transactions run endpoint
