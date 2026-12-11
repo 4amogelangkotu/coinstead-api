@@ -427,6 +427,7 @@
       "post": {
         "tags": ["Users"],
         "summary": "Change the current user's password",
+        "description": "Signs out every existing session, including the token used for this request, and returns a fresh token for the caller to carry on with.",
         "requestBody": {
           "required": true,
           "content": {
@@ -443,9 +444,18 @@
           }
         },
         "responses": {
-          "204": { "description": "Password changed" },
-          "400": { "$ref": "#/components/responses/ValidationError" },
-          "401": { "description": "Current password is incorrect", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+          "200": { "description": "Password changed", "content": { "application/json": { "schema": { "type": "object", "properties": { "token": { "type": "string", "description": "A new token for this session; every older token is signed out." } } } } } },
+          "400": { "description": "Validation failed, or the current password is incorrect", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/users/me/sign-out-everywhere": {
+      "post": {
+        "tags": ["Users"],
+        "summary": "Sign out every session",
+        "description": "Signs out every token issued to this user so far, including the one used for this request. Log in again to get a new one.",
+        "responses": {
+          "204": { "description": "Signed out everywhere" }
         }
       }
     },

@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
+import { signToken } from "../auth/auth.service";
 
 const SALT_ROUNDS = 12;
 
@@ -39,11 +40,24 @@ export async function changePassword(userId: string, currentPassword: string, ne
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new ApiError(404, "User not found");
 
+  // 400, not 401: the request itself is signed in; one field is wrong. The web
+  // app treats a 401 on a signed-in request as "this session was signed out".
   const valid = await bcrypt.compare(currentPassword, user.passwordHash);
-  if (!valid) throw new ApiError(401, "Current password is incorrect");
+  if (!valid) throw new ApiError(400, "Current password is incorrect");
 
+  // A new password signs out every existing session; the caller gets a fresh
+  // token so the tab that changed it stays signed in.
   const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
-  await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash, tokenVersion: { increment: 1 } },
+  });
+  return { token: signToken(updated) };
+}
+
+/** Signs out every session of this user, the calling one included. */
+export async function signOutEverywhere(userId: string) {
+  await prisma.user.update({ where: { id: userId }, data: { tokenVersion: { increment: 1 } } });
 }
 
 /**

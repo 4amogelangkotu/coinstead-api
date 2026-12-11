@@ -52,6 +52,10 @@ model User {
   id                  String   @id @default(uuid())
   email               String   @unique
   passwordHash        String
+  // Goes into every token issued (the `ver` claim); a token whose version no
+  // longer matches is refused. Raised by a password change and by "log out
+  // everywhere", which signs out every existing session at once.
+  tokenVersion        Int      @default(0)
   name                String
   currency            String   @default("ZAR")
   budgetCycleStartDay Int      @default(1)

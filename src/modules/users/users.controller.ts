@@ -11,7 +11,11 @@ export async function updateMeHandler(req: Request, res: Response) {
 
 export async function changePasswordHandler(req: Request, res: Response) {
   const { currentPassword, newPassword } = req.body;
-  await usersService.changePassword(req.user!.sub, currentPassword, newPassword);
+  res.json(await usersService.changePassword(req.user!.sub, currentPassword, newPassword));
+}
+
+export async function signOutEverywhereHandler(req: Request, res: Response) {
+  await usersService.signOutEverywhere(req.user!.sub);
   res.status(204).send();
 }
 

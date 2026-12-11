@@ -14,9 +14,11 @@ function serializeUser(user: User) {
   return { id: user.id, email: user.email, name: user.name, currency: user.currency, budgetCycleStartDay: user.budgetCycleStartDay };
 }
 
-function signToken(userId: string, email: string) {
+// `ver` is the user's tokenVersion when the token was issued; requireAuth
+// refuses the token once that version has moved on (see middleware/auth.ts).
+export function signToken(user: Pick<User, "id" | "email" | "tokenVersion">) {
   const options: jwt.SignOptions = { expiresIn: env.jwtExpiresIn as jwt.SignOptions["expiresIn"] };
-  return jwt.sign({ sub: userId, email }, env.jwtSecret, options);
+  return jwt.sign({ sub: user.id, email: user.email, ver: user.tokenVersion }, env.jwtSecret, options);
 }
 
 // Email uniqueness needs to be case-insensitive (mail providers are, users expect it,
@@ -38,7 +40,7 @@ export async function register(email: string, password: string, name: string) {
     data: { email: normalizedEmail, passwordHash, name },
   });
 
-  const token = signToken(user.id, user.email);
+  const token = signToken(user);
   return { token, user: serializeUser(user) };
 }
 
@@ -53,6 +55,6 @@ export async function login(email: string, password: string) {
     throw new ApiError(401, "Invalid email or password");
   }
 
-  const token = signToken(user.id, user.email);
+  const token = signToken(user);
   return { token, user: serializeUser(user) };
 }
