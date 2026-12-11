@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { Prisma } from "@prisma/client";
+import { Account, Prisma } from "@prisma/client";
 import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
 import { accountBalanceDelta } from "../../utils/accountLiability";
@@ -192,48 +192,75 @@ export async function createTransfer(
   if (!fromAccount) throw new ApiError(404, "Source account not found");
   if (!toAccount) throw new ApiError(404, "Destination account not found");
 
+  return prisma.$transaction((tx) =>
+    writeTransferLegs(tx, {
+      userId,
+      fromAccount,
+      toAccount,
+      amount: data.amount,
+      description: data.description,
+      date: data.date ? new Date(data.date) : undefined,
+    })
+  );
+}
+
+/**
+ * Writes both legs of a transfer (OUT on the source, IN on the destination,
+ * sharing a transferGroupId) and moves both balances. Call it inside a Prisma
+ * interactive transaction. Used by POST /transactions/transfer and by
+ * recurring TRANSFER rules, so the two can never disagree.
+ */
+export async function writeTransferLegs(
+  tx: Prisma.TransactionClient,
+  data: {
+    userId: string;
+    fromAccount: Pick<Account, "id" | "name" | "type">;
+    toAccount: Pick<Account, "id" | "name" | "type">;
+    amount: number;
+    description?: string;
+    date?: Date;
+  }
+) {
+  const { userId, fromAccount, toAccount, amount, date } = data;
   const transferGroupId = randomUUID();
-  const date = data.date ? new Date(data.date) : undefined;
 
-  return prisma.$transaction(async (tx) => {
-    const [outLeg, inLeg] = await Promise.all([
-      tx.transaction.create({
-        data: {
-          userId,
-          accountId: fromAccount.id,
-          type: "TRANSFER",
-          amount: data.amount,
-          description: data.description ?? `Transfer to ${toAccount.name}`,
-          date,
-          transferGroupId,
-          transferDirection: "OUT",
-        },
-      }),
-      tx.transaction.create({
-        data: {
-          userId,
-          accountId: toAccount.id,
-          type: "TRANSFER",
-          amount: data.amount,
-          description: data.description ?? `Transfer from ${fromAccount.name}`,
-          date,
-          transferGroupId,
-          transferDirection: "IN",
-        },
-      }),
-    ]);
+  const [outLeg, inLeg] = await Promise.all([
+    tx.transaction.create({
+      data: {
+        userId,
+        accountId: fromAccount.id,
+        type: "TRANSFER",
+        amount,
+        description: data.description ?? `Transfer to ${toAccount.name}`,
+        date,
+        transferGroupId,
+        transferDirection: "OUT",
+      },
+    }),
+    tx.transaction.create({
+      data: {
+        userId,
+        accountId: toAccount.id,
+        type: "TRANSFER",
+        amount,
+        description: data.description ?? `Transfer from ${fromAccount.name}`,
+        date,
+        transferGroupId,
+        transferDirection: "IN",
+      },
+    }),
+  ]);
 
-    await Promise.all([
-      tx.account.update({
-        where: { id: fromAccount.id },
-        data: { balance: { increment: accountBalanceDelta(fromAccount.type, -data.amount) } },
-      }),
-      tx.account.update({
-        where: { id: toAccount.id },
-        data: { balance: { increment: accountBalanceDelta(toAccount.type, data.amount) } },
-      }),
-    ]);
+  await Promise.all([
+    tx.account.update({
+      where: { id: fromAccount.id },
+      data: { balance: { increment: accountBalanceDelta(fromAccount.type, -amount) } },
+    }),
+    tx.account.update({
+      where: { id: toAccount.id },
+      data: { balance: { increment: accountBalanceDelta(toAccount.type, amount) } },
+    }),
+  ]);
 
-    return { outLeg, inLeg };
-  });
+  return { outLeg, inLeg };
 }

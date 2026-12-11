@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAccount, registerUser, useTestApi } from "./helpers";
+import { balanceOf, createAccount, registerUser, useTestApi } from "./helpers";
 
 const api = useTestApi();
 
@@ -53,8 +53,60 @@ describe("accounts", () => {
     expect((await api.get(`/accounts/${account.id}`, owner.token)).body.name).toBe(account.name);
   });
 
-  // Backlog: changing type between asset and liability keeps the stored balance,
-  // which then means the opposite (money held becomes money owed). The fix is a
-  // design choice (block the change, or convert the balance), so this stays a todo.
-  it.todo("keeps the meaning of the balance when the type changes between asset and liability");
+});
+
+describe("changing an account's type", () => {
+  it("flips the balance's sign between asset and liability, so net worth is unchanged", async () => {
+    const { token } = await registerUser(api);
+    const account = await createAccount(api, token, { type: "CHECKING", balance: 500 });
+
+    // R500 held becomes R500 in credit on a card (-500 owed).
+    const toCard = await api.patch(`/accounts/${account.id}`, { type: "CREDIT_CARD" }, token);
+    expect(toCard.status).toBe(200);
+    expect(Number(toCard.body.balance)).toBe(-500);
+
+    // Spending R100 on the card uses up R100 of that credit.
+    await api.post("/transactions", { accountId: account.id, type: "EXPENSE", amount: 100 }, token);
+    expect(await balanceOf(api, token, account.id)).toBe(-400);
+
+    // Back to an asset: R400 held, the same as if it had never changed type.
+    const back = await api.patch(`/accounts/${account.id}`, { type: "SAVINGS" }, token);
+    expect(Number(back.body.balance)).toBe(400);
+  });
+
+  it("keeps the balance when the type stays on the same side", async () => {
+    const { token } = await registerUser(api);
+    const asset = await createAccount(api, token, { type: "CHECKING", balance: 500 });
+    const card = await createAccount(api, token, { name: "Card", type: "CREDIT_CARD", balance: 300 });
+
+    expect(Number((await api.patch(`/accounts/${asset.id}`, { type: "SAVINGS" }, token)).body.balance)).toBe(500);
+    expect(Number((await api.patch(`/accounts/${card.id}`, { type: "CREDIT_ACCOUNT" }, token)).body.balance)).toBe(300);
+    expect(Number((await api.patch(`/accounts/${asset.id}`, { name: "Renamed" }, token)).body.balance)).toBe(500);
+  });
+
+  it("clears credit fields when a liability becomes an asset", async () => {
+    const { token } = await registerUser(api);
+    const card = await api.post(
+      "/accounts",
+      { name: "Card", type: "CREDIT_CARD", balance: 0, creditLimit: 20000, minimumPayment: 500, paymentDueDay: 25, interestRate: 21.5 },
+      token
+    );
+
+    const asset = await api.patch(`/accounts/${card.body.id}`, { type: "CHECKING", creditLimit: 1000 }, token);
+
+    expect(asset.body).toMatchObject({ creditLimit: null, minimumPayment: null, paymentDueDay: null, interestRate: null });
+  });
+
+  it("keeps deleting a pre-change transaction consistent with the new type", async () => {
+    const { token } = await registerUser(api);
+    const account = await createAccount(api, token, { type: "CHECKING", balance: 1000 });
+    const expense = await api.post("/transactions", { accountId: account.id, type: "EXPENSE", amount: 200 }, token);
+
+    await api.patch(`/accounts/${account.id}`, { type: "CREDIT_CARD" }, token);
+    expect(await balanceOf(api, token, account.id)).toBe(-800);
+
+    // Undoing the expense on what is now a card reduces what is owed by 200.
+    await api.delete(`/transactions/${expense.body.id}`, token);
+    expect(await balanceOf(api, token, account.id)).toBe(-1000);
+  });
 });

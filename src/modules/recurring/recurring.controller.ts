@@ -23,6 +23,6 @@ export async function deleteRecurringHandler(req: Request, res: Response) {
 }
 
 export async function runRecurringHandler(req: Request, res: Response) {
-  const created = await recurringService.runDueRecurringTransactions(req.user!.sub);
-  res.json({ created: created.length, transactions: created });
+  const { transactions, skipped } = await recurringService.runDueRecurringTransactions({ userId: req.user!.sub });
+  res.json({ created: transactions.length, transactions, skipped });
 }

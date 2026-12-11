@@ -22,6 +22,20 @@ describe("vercel.json keep-alive schedule", () => {
   });
 });
 
+describe("vercel.json run-recurring schedule", () => {
+  const schedule = vercelJson.schedules?.["run-recurring"];
+
+  it("runs hourly, so rules run within an hour of falling due", () => {
+    expect(schedule).toBeDefined();
+    expect(schedule.schedule).toBe("0 * * * *");
+  });
+
+  it("calls the Express run-recurring route by POST", () => {
+    expect(schedule.path).toBe("/internal/run-recurring");
+    expect(schedule.requestMethod).toBe("POST");
+  });
+});
+
 describe("Vercel routing", () => {
   // Regression: on 11 December 2026 an api/ folder (a separate scheduled
   // function) made Vercel route every /api/* request to that folder, so all of

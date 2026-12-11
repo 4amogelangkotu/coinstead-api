@@ -89,7 +89,8 @@ model Account {
   updatedAt      DateTime    @updatedAt
 
   transactions          Transaction[]
-  recurringTransactions RecurringTransaction[]
+  recurringTransactions RecurringTransaction[] @relation("RecurringSourceAccount")
+  recurringTransfersIn  RecurringTransaction[] @relation("RecurringDestinationAccount")
   savingsGoals          SavingsGoal[]
 
   @@index([userId])
@@ -204,8 +205,13 @@ model RecurringTransaction {
   id          String             @id @default(uuid())
   user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId      String
-  account     Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account     Account            @relation("RecurringSourceAccount", fields: [accountId], references: [id], onDelete: Cascade)
   accountId   String
+  // TRANSFER rules only: the account the money moves to (required for them,
+  // absent for INCOME/EXPENSE). Each run writes both legs, like
+  // POST /transactions/transfer. Deleting either account deletes the rule.
+  toAccount   Account?           @relation("RecurringDestinationAccount", fields: [toAccountId], references: [id], onDelete: Cascade)
+  toAccountId String?
   category    Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   categoryId  String?
   type        TransactionType
@@ -223,6 +229,7 @@ model RecurringTransaction {
 
   @@index([userId])
   @@index([nextRunDate, active])
+  @@index([toAccountId])
 }
 
 model ShoppingList {

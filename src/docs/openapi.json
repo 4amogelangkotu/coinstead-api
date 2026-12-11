@@ -217,6 +217,7 @@
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "accountId": { "type": "string", "format": "uuid" },
+          "toAccountId": { "type": "string", "format": "uuid", "nullable": true, "description": "TRANSFER rules only: the destination account. A TRANSFER rule without one (created before destinations existed) is skipped by runs." },
           "categoryId": { "type": "string", "format": "uuid", "nullable": true },
           "type": { "$ref": "#/components/schemas/TransactionType" },
           "amount": { "type": "string" },
@@ -230,8 +231,13 @@
       "RunRecurringResult": {
         "type": "object",
         "properties": {
-          "created": { "type": "integer" },
-          "transactions": { "type": "array", "items": { "$ref": "#/components/schemas/Transaction" } }
+          "created": { "type": "integer", "description": "Number of transactions written (a transfer occurrence writes two legs)." },
+          "transactions": { "type": "array", "items": { "$ref": "#/components/schemas/Transaction" } },
+          "skipped": {
+            "type": "array",
+            "description": "Rules that were due but not run, with the reason.",
+            "items": { "type": "object", "properties": { "id": { "type": "string", "format": "uuid" }, "reason": { "type": "string" } } }
+          }
         }
       },
       "SpendByCategory": {
@@ -525,6 +531,7 @@
       "patch": {
         "tags": ["Accounts"],
         "summary": "Update an account",
+        "description": "Changing type between an asset type and a liability type (CREDIT_CARD, CREDIT_ACCOUNT) flips the sign of the balance, so the account counts the same towards net worth. Changing to an asset type clears the credit fields.",
         "parameters": [{ "$ref": "#/components/parameters/IdParam" }],
         "requestBody": {
           "content": {
@@ -1194,8 +1201,10 @@
               "schema": {
                 "type": "object",
                 "required": ["accountId", "type", "amount", "frequency", "nextRunDate"],
+                "description": "TRANSFER rules require toAccountId (a different account you own) and take no categoryId; INCOME and EXPENSE rules take no toAccountId.",
                 "properties": {
-                  "accountId": { "type": "string", "format": "uuid" },
+                  "accountId": { "type": "string", "format": "uuid", "description": "The account the rule posts to; for a TRANSFER, where the money comes from." },
+                  "toAccountId": { "type": "string", "format": "uuid", "description": "TRANSFER only: where the money goes." },
                   "categoryId": { "type": "string", "format": "uuid" },
                   "type": { "$ref": "#/components/schemas/TransactionType" },
                   "amount": { "type": "number", "exclusiveMinimum": 0 },
@@ -1217,7 +1226,7 @@
       "post": {
         "tags": ["Recurring Transactions"],
         "summary": "Run due recurring transactions",
-        "description": "Creates a real transaction for every recurring transaction whose nextRunDate has passed, and advances nextRunDate.",
+        "description": "Runs your due rules now. Every missed occurrence is written, each dated on its own occurrence date (up to 400 per rule per run), and nextRunDate moves past now. A TRANSFER rule writes both linked legs. Rules also run automatically every hour, and overlapping runs never write an occurrence twice.",
         "responses": {
           "200": { "description": "Transactions created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunRecurringResult" } } } }
         }

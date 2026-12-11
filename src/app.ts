@@ -3,7 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 import swaggerUi from "swagger-ui-express";
-import { keepAliveRouter } from "./jobs/keepAlive.routes";
+import { internalRouter } from "./jobs/internal.routes";
 import { errorHandler, notFoundHandler } from "./middleware/errorHandler";
 import { apiRouter } from "./routes";
 import openApiSpec from "./docs/openapi.json";
@@ -22,7 +22,7 @@ app.get("/", (_req, res) => res.redirect("/docs"));
 app.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiSpec));
 app.get("/docs.json", (_req, res) => res.json(openApiSpec));
 
-app.use(keepAliveRouter);
+app.use(internalRouter);
 app.use("/api/v1", apiRouter);
 
 app.use(notFoundHandler);
