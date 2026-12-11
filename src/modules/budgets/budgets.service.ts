@@ -3,27 +3,30 @@ import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
 import { financialMonthStart } from "../../utils/financialMonth";
 
-function periodStart(period: string, from: Date, cycleStartDay: number): Date {
+// Periods are worked out in UTC, the zone transaction dates are stored in (a
+// date picked in the app is saved as that day's UTC midnight) and the zone
+// production runs in. Weeks run Monday to Sunday. Monthly budgets follow the
+// user's pay-cycle day (utils/financialMonth.ts, mirrored in the web app).
+export function periodStart(period: string, from: Date, cycleStartDay: number): Date {
   if (period === "MONTHLY") return financialMonthStart(from, cycleStartDay);
 
   const d = new Date(from);
+  d.setUTCHours(0, 0, 0, 0);
   if (period === "WEEKLY") {
-    const day = d.getDay();
-    d.setDate(d.getDate() - day);
+    const daysSinceMonday = (d.getUTCDay() + 6) % 7;
+    d.setUTCDate(d.getUTCDate() - daysSinceMonday);
   } else if (period === "YEARLY") {
-    d.setMonth(0, 1);
+    d.setUTCMonth(0, 1);
   }
-  // DAILY needs no adjustment beyond zeroing the time below.
-  d.setHours(0, 0, 0, 0);
   return d;
 }
 
-function periodEnd(period: string, start: Date): Date {
+export function periodEnd(period: string, start: Date): Date {
   const d = new Date(start);
-  if (period === "DAILY") d.setDate(d.getDate() + 1);
-  else if (period === "WEEKLY") d.setDate(d.getDate() + 7);
+  if (period === "DAILY") d.setUTCDate(d.getUTCDate() + 1);
+  else if (period === "WEEKLY") d.setUTCDate(d.getUTCDate() + 7);
   else if (period === "MONTHLY") d.setMonth(d.getMonth() + 1);
-  else d.setFullYear(d.getFullYear() + 1);
+  else d.setUTCFullYear(d.getUTCFullYear() + 1);
   return d;
 }
 
@@ -55,7 +58,7 @@ async function findCategoriesAlreadyBudgeted(categoryIds: string[], excludeBudge
   return rows.map((r) => r.category.name);
 }
 
-export async function listBudgetsWithProgress(userId: string) {
+export async function listBudgetsWithProgress(userId: string, now: Date = new Date()) {
   const [budgets, user] = await Promise.all([
     prisma.budget.findMany({
       where: { userId },
@@ -65,45 +68,70 @@ export async function listBudgetsWithProgress(userId: string) {
     prisma.user.findUnique({ where: { id: userId }, select: { budgetCycleStartDay: true } }),
   ]);
 
-  const now = new Date();
   const cycleStartDay = user?.budgetCycleStartDay ?? 1;
 
-  return Promise.all(
-    budgets.map(async (budget) => {
-      // A CUSTOM budget (e.g. a weekend trip) has its own fixed date range instead
-      // of a recurring cycle computed from "now".
-      const start = budget.period === "CUSTOM" ? budget.startDate : periodStart(budget.period, now, cycleStartDay);
-      const end = budget.period === "CUSTOM" ? (budget.endDate ?? start) : periodEnd(budget.period, start);
-      const categoryIds = budget.categories.map((bc) => bc.categoryId);
+  const windows = budgets.map((budget) => {
+    // A budget counts nothing before its start date. Once started, a recurring
+    // budget counts its whole current period, including days before the start
+    // date that fall in it. Before then it shows the first period it will count.
+    const started = now >= budget.startDate;
+    const custom = budget.period === "CUSTOM";
+    // A CUSTOM budget (e.g. a weekend trip) has its own fixed date range.
+    const start = custom ? budget.startDate : periodStart(budget.period, started ? now : budget.startDate, cycleStartDay);
+    const end = custom ? (budget.endDate ?? start) : periodEnd(budget.period, start);
+    // CUSTOM's end is the user's own endDate, an inclusive endpoint (typically
+    // end of day); a recurring period's end is the next period's start (exclusive).
+    return { budget, started, start, end, inclusiveEnd: custom, categoryIds: budget.categories.map((bc) => bc.categoryId) };
+  });
 
-      // CUSTOM's end is the user's own endDate (an inclusive endpoint, typically
-      // end-of-day), not a computed next-cycle boundary — so it needs <= rather
-      // than the exclusive < used for the recurring periods.
-      const spent =
-        categoryIds.length === 0
-          ? null
-          : await prisma.transaction.aggregate({
-              where: {
-                userId,
-                categoryId: { in: categoryIds },
-                type: "EXPENSE",
-                date: budget.period === "CUSTOM" ? { gte: start, lte: end } : { gte: start, lt: end },
-              },
-              _sum: { amount: true },
-            });
-
-      const spentAmount = Number(spent?._sum.amount ?? 0);
-      const budgetAmount = Number(budget.amount);
-
-      return {
-        ...serialize(budget),
-        currentPeriod: { start, end },
-        spent: spentAmount,
-        remaining: budgetAmount - spentAmount,
-        percentUsed: budgetAmount > 0 ? Math.round((spentAmount / budgetAmount) * 100) : 0,
-      };
-    })
+  const spentByBudget = await sumSpendByBudget(
+    userId,
+    windows.filter((w) => w.started && w.categoryIds.length > 0)
   );
+
+  return windows.map(({ budget, started, start, end }) => {
+    const spentAmount = spentByBudget.get(budget.id) ?? 0;
+    const budgetAmount = Number(budget.amount);
+    return {
+      ...serialize(budget),
+      started,
+      currentPeriod: { start, end },
+      spent: spentAmount,
+      remaining: budgetAmount - spentAmount,
+      percentUsed: budgetAmount > 0 ? Math.round((spentAmount / budgetAmount) * 100) : 0,
+    };
+  });
+}
+
+// Every budget's expense total for its own window and categories, in ONE query
+// (it used to be one aggregate query per budget). Each (budget, category,
+// window) row in VALUES is joined to the user's expenses and summed per budget.
+async function sumSpendByBudget(
+  userId: string,
+  windows: { budget: { id: string }; categoryIds: string[]; start: Date; end: Date; inclusiveEnd: boolean }[]
+): Promise<Map<string, number>> {
+  if (windows.length === 0) return new Map();
+
+  const rows = Prisma.join(
+    windows.flatMap((w) =>
+      w.categoryIds.map(
+        (categoryId) =>
+          Prisma.sql`(${w.budget.id}::text, ${categoryId}::text, ${w.start}::timestamp(3), ${w.end}::timestamp(3), ${w.inclusiveEnd}::boolean)`
+      )
+    )
+  );
+
+  const sums = await prisma.$queryRaw<{ budgetId: string; spent: Prisma.Decimal }[]>`
+    SELECT w.budget_id AS "budgetId", SUM(t.amount) AS spent
+    FROM (VALUES ${rows}) AS w(budget_id, category_id, start_at, end_at, inclusive_end)
+    JOIN "Transaction" t ON t."categoryId" = w.category_id
+    WHERE t."userId" = ${userId}
+      AND t.type = 'EXPENSE'
+      AND t.date >= w.start_at
+      AND (t.date < w.end_at OR (w.inclusive_end AND t.date = w.end_at))
+    GROUP BY w.budget_id`;
+
+  return new Map(sums.map((s) => [s.budgetId, Number(s.spent)]));
 }
 
 async function findBudget(userId: string, id: string) {
@@ -164,10 +192,17 @@ export async function updateBudget(
     categoryIds?: string[];
     amount?: number;
     period?: string;
+    startDate?: string;
     endDate?: string | null;
   }
 ) {
-  await findBudget(userId, id);
+  const existing = await findBudget(userId, id);
+
+  // Check the dates as they will stand after this update, so a new start date
+  // is compared with the stored end date (and the other way round).
+  const startDate = data.startDate ? new Date(data.startDate) : existing.startDate;
+  const endDate = data.endDate === undefined ? existing.endDate : data.endDate ? new Date(data.endDate) : null;
+  if (endDate && endDate <= startDate) throw new ApiError(400, "endDate must be after startDate");
 
   if (data.categoryIds) {
     const categories = await prisma.category.findMany({ where: { id: { in: data.categoryIds }, userId } });
@@ -192,6 +227,7 @@ export async function updateBudget(
         description: data.description,
         amount: data.amount,
         period: data.period as never,
+        startDate: data.startDate ? new Date(data.startDate) : undefined,
         endDate: data.endDate === undefined ? undefined : data.endDate ? new Date(data.endDate) : null,
       },
       include: { categories: { include: { category: true } } },

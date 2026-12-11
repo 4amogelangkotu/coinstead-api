@@ -33,10 +33,16 @@ export const updateBudgetSchema = z.object({
       categoryIds: z.array(z.string().uuid()).min(1).optional(),
       amount: z.number().positive().optional(),
       period: z.enum(budgetPeriods).optional(),
+      startDate: z.string().datetime().optional(),
       endDate: z.string().datetime().nullable().optional(),
     })
     .refine((data) => data.period !== "CUSTOM" || !!data.endDate, {
       message: "endDate is required when changing the period to CUSTOM",
+      path: ["endDate"],
+    })
+    // Checked again in the service against the stored dates.
+    .refine((data) => !data.endDate || !data.startDate || new Date(data.endDate) > new Date(data.startDate), {
+      message: "endDate must be after startDate",
       path: ["endDate"],
     }),
   params: z.object({ id: z.string().uuid() }),

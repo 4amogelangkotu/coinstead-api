@@ -151,11 +151,12 @@
           },
           "amount": { "type": "string", "example": "500" },
           "period": { "$ref": "#/components/schemas/BudgetPeriod" },
-          "startDate": { "type": "string", "format": "date-time" },
+          "startDate": { "type": "string", "format": "date-time", "description": "Nothing is counted before this. Defaults to when the budget was created." },
           "endDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Only meaningful (and required) when period is CUSTOM." },
+          "started": { "type": "boolean", "description": "False until startDate: spent is 0 and currentPeriod is the first period the budget will count." },
           "currentPeriod": {
             "type": "object",
-            "description": "For a MONTHLY budget, starts on the user's budgetCycleStartDay rather than always the 1st. For CUSTOM, this is exactly [startDate, endDate].",
+            "description": "Worked out in UTC. DAILY is the calendar day; WEEKLY runs Monday to Sunday; MONTHLY starts on the user's budgetCycleStartDay rather than always the 1st; YEARLY is the calendar year. A started recurring budget counts its whole current period. For CUSTOM, this is exactly [startDate, endDate], both inclusive.",
             "properties": {
               "start": { "type": "string", "format": "date-time" },
               "end": { "type": "string", "format": "date-time" }
@@ -939,7 +940,8 @@
                   "categoryIds": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1, "description": "Replaces the budget's full category list." },
                   "amount": { "type": "number", "exclusiveMinimum": 0 },
                   "period": { "$ref": "#/components/schemas/BudgetPeriod" },
-                  "endDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Required if period is (or is being changed to) CUSTOM." }
+                  "startDate": { "type": "string", "format": "date-time", "description": "Must be before endDate (the one sent, or the stored one)." },
+                  "endDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Required if period is (or is being changed to) CUSTOM. Must be after startDate." }
                 }
               }
             }
