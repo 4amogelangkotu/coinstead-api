@@ -177,7 +177,10 @@
           "targetAmount": { "type": "number" },
           "targetDate": { "type": "string", "format": "date-time", "nullable": true },
           "createdAt": { "type": "string", "format": "date-time" },
-          "currentAmount": { "type": "number", "description": "The linked account's current balance." },
+          "allocatedAmount": { "type": "number", "nullable": true, "description": "The part of the account's balance set aside for this goal. Null = the goal counts whatever the account holds beyond its other goals' allocations (a goal alone on its account tracks the whole balance); two or more such goals on one account each count 0 until allocated." },
+          "needsAllocation": { "type": "boolean", "description": "Several goals on the account have no allocation, so this one counts 0." },
+          "overAllocated": { "type": "boolean", "description": "The account's allocations add up to more than its balance." },
+          "currentAmount": { "type": "number", "description": "What this goal counts as saved: its allocatedAmount, or its share of the account balance as described there." },
           "percentUsed": { "type": "number", "description": "Capped at 100." },
           "remaining": { "type": "number" },
           "reached": { "type": "boolean" },
@@ -986,7 +989,8 @@
                   "accountId": { "type": "string", "format": "uuid" },
                   "name": { "type": "string" },
                   "targetAmount": { "type": "number", "exclusiveMinimum": 0 },
-                  "targetDate": { "type": "string", "format": "date-time" }
+                  "targetDate": { "type": "string", "format": "date-time" },
+                  "allocatedAmount": { "type": "number", "minimum": 0, "description": "Leave out to count what the account holds beyond other goals' allocations." }
                 }
               }
             }
@@ -1022,7 +1026,8 @@
                   "accountId": { "type": "string", "format": "uuid" },
                   "name": { "type": "string" },
                   "targetAmount": { "type": "number", "exclusiveMinimum": 0 },
-                  "targetDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Pass null to clear the target date." }
+                  "targetDate": { "type": "string", "format": "date-time", "nullable": true, "description": "Pass null to clear the target date." },
+                  "allocatedAmount": { "type": "number", "minimum": 0, "nullable": true, "description": "Pass null to clear it, so the goal counts what is left on the account." }
                 }
               }
             }

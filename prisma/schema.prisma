@@ -176,6 +176,11 @@ model SavingsGoal {
   accountId    String
   name         String
   targetAmount Decimal   @db.Decimal(14, 2)
+  // The part of the account's balance set aside for this goal. Null = the goal
+  // takes whatever the account holds beyond its other goals' allocations (so a
+  // goal alone on its account tracks the whole balance); two or more null goals
+  // on one account each count 0 until they're given allocations.
+  allocatedAmount Decimal? @db.Decimal(14, 2)
   targetDate   DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
