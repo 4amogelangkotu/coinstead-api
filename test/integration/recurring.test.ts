@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prisma } from "../../src/config/db";
 import { balanceOf, createAccount, createCategory, registerUser, useTestApi } from "./helpers";
 
 const api = useTestApi();
@@ -96,13 +97,7 @@ describe("recurring transactions", () => {
     expect((await api.post("/recurring-transactions/run", undefined, other.token)).body.created).toBe(0);
   });
 
-  // ---- Known bugs. `it.fails` asserts the correct behaviour and is expected
-  // to fail today; when a fix lands, the test "unexpectedly passes" and fails
-  // the run, which is the cue to change it to a plain `it`.
-
-  // Backlog: createRecurring does not check that categoryId belongs to the user
-  // (POST /transactions does).
-  it.fails("refuses another user's category", async () => {
+  it("refuses another user's category", async () => {
     const owner = await registerUser(api);
     const other = await registerUser(api);
     const account = await createAccount(api, owner.token);
@@ -116,8 +111,21 @@ describe("recurring transactions", () => {
     expect(res.status).toBe(404);
   });
 
-  // Backlog: generated transactions are dated at run time, not the rule's nextRunDate.
-  it.fails("dates the generated transaction on the rule's nextRunDate", async () => {
+  it("still accepts the user's own category", async () => {
+    const { token } = await registerUser(api);
+    const account = await createAccount(api, token);
+    const category = await createCategory(api, token);
+
+    const res = await api.post(
+      "/recurring-transactions",
+      { accountId: account.id, categoryId: category.id, type: "EXPENSE", amount: 1, frequency: "MONTHLY", nextRunDate: daysFromNow(1) },
+      token
+    );
+    expect(res.status).toBe(201);
+    expect(res.body.categoryId).toBe(category.id);
+  });
+
+  it("dates the generated transaction on the rule's nextRunDate", async () => {
     const { token } = await registerUser(api);
     const account = await createAccount(api, token);
     const nextRunDate = "2026-01-15T08:00:00.000Z";
@@ -125,11 +133,31 @@ describe("recurring transactions", () => {
 
     const run = await api.post("/recurring-transactions/run", undefined, token);
     expect(run.body.transactions[0].date).toBe(nextRunDate);
+
+    const stored = await api.get(`/transactions/${run.body.transactions[0].id}`, token);
+    expect(stored.body.date).toBe(nextRunDate);
   });
 
-  // Found while writing these tests: advance() uses setMonth, so a monthly rule
-  // on the 31st overflows into the next month (31 Jan -> 3 Mar) and drifts.
-  it.fails("keeps a month-end monthly rule at month end", async () => {
+  it("keeps a month-end monthly rule at month end across short months", async () => {
+    const { token } = await registerUser(api);
+    const account = await createAccount(api, token);
+    const rule = await api.post(
+      "/recurring-transactions",
+      { accountId: account.id, type: "EXPENSE", amount: 1, frequency: "MONTHLY", nextRunDate: "2026-01-31T08:00:00.000Z" },
+      token
+    );
+    expect(rule.body.anchorDay).toBe(31);
+
+    // Each run advances one occurrence; all of these are in the past, so each run fires.
+    const seen: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      await api.post("/recurring-transactions/run", undefined, token);
+      seen.push((await api.get(`/recurring-transactions/${rule.body.id}`, token)).body.nextRunDate);
+    }
+    expect(seen).toEqual(["2026-02-28T08:00:00.000Z", "2026-03-31T08:00:00.000Z", "2026-04-30T08:00:00.000Z"]);
+  });
+
+  it("re-anchors a rule when its next run date is edited", async () => {
     const { token } = await registerUser(api);
     const account = await createAccount(api, token);
     const rule = await api.post(
@@ -138,10 +166,29 @@ describe("recurring transactions", () => {
       token
     );
 
+    const edited = await api.patch(`/recurring-transactions/${rule.body.id}`, { nextRunDate: "2026-01-15T08:00:00.000Z" }, token);
+    expect(edited.body.anchorDay).toBe(15);
+
+    const renamed = await api.patch(`/recurring-transactions/${rule.body.id}`, { description: "Gym" }, token);
+    expect(renamed.body.anchorDay).toBe(15);
+  });
+
+  it("falls back to the run date's own day for rules created before anchors existed", async () => {
+    const { token } = await registerUser(api);
+    const account = await createAccount(api, token);
+    const rule = await api.post(
+      "/recurring-transactions",
+      { accountId: account.id, type: "EXPENSE", amount: 1, frequency: "MONTHLY", nextRunDate: "2026-01-20T08:00:00.000Z" },
+      token
+    );
+    await prisma.recurringTransaction.update({ where: { id: rule.body.id }, data: { anchorDay: null } });
+
     await api.post("/recurring-transactions/run", undefined, token);
     const after = await api.get(`/recurring-transactions/${rule.body.id}`, token);
-    expect(after.body.nextRunDate).toBe("2026-02-28T08:00:00.000Z");
+    expect(after.body.nextRunDate).toBe("2026-02-20T08:00:00.000Z");
   });
+
+  // ---- Known gaps that need a design decision before they can be fixed.
 
   // Backlog: a TRANSFER rule creates one leg with no matching leg and adds the
   // amount to the account. Fix is a design choice (block the type, or add a

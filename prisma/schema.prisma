@@ -213,6 +213,10 @@ model RecurringTransaction {
   description String?
   frequency   RecurringFrequency
   nextRunDate DateTime
+  // Day of month (1-31, UTC) monthly and yearly rules land on, clamped in
+  // shorter months, so a 31st rule goes 31 Jan -> 28 Feb -> 31 Mar instead of
+  // drifting. Null only for rules created before it existed.
+  anchorDay   Int?
   active      Boolean            @default(true)
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt

@@ -223,6 +223,7 @@
           "description": { "type": "string", "nullable": true },
           "frequency": { "$ref": "#/components/schemas/RecurringFrequency" },
           "nextRunDate": { "type": "string", "format": "date-time" },
+          "anchorDay": { "type": "integer", "nullable": true, "minimum": 1, "maximum": 31, "description": "Day of month monthly and yearly rules land on, clamped to the last day of shorter months. Null for rules created before it existed." },
           "active": { "type": "boolean" }
         }
       },

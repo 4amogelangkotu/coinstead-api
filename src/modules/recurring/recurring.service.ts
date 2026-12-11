@@ -1,18 +1,10 @@
 import { prisma } from "../../config/db";
 import { ApiError } from "../../utils/ApiError";
 import { accountBalanceDelta } from "../../utils/accountLiability";
+import { anchorDayFor, nextOccurrence } from "../../utils/recurrence";
 
 function balanceDelta(type: string, amount: number) {
   return type === "EXPENSE" ? -amount : amount;
-}
-
-function advance(date: Date, frequency: string): Date {
-  const next = new Date(date);
-  if (frequency === "DAILY") next.setDate(next.getDate() + 1);
-  else if (frequency === "WEEKLY") next.setDate(next.getDate() + 7);
-  else if (frequency === "MONTHLY") next.setMonth(next.getMonth() + 1);
-  else next.setFullYear(next.getFullYear() + 1);
-  return next;
 }
 
 export function listRecurring(userId: string) {
@@ -40,6 +32,12 @@ export async function createRecurring(
   const account = await prisma.account.findFirst({ where: { id: data.accountId, userId } });
   if (!account) throw new ApiError(404, "Account not found");
 
+  if (data.categoryId) {
+    const category = await prisma.category.findFirst({ where: { id: data.categoryId, userId } });
+    if (!category) throw new ApiError(404, "Category not found");
+  }
+
+  const nextRunDate = new Date(data.nextRunDate);
   return prisma.recurringTransaction.create({
     data: {
       userId,
@@ -49,7 +47,8 @@ export async function createRecurring(
       amount: data.amount,
       description: data.description,
       frequency: data.frequency as never,
-      nextRunDate: new Date(data.nextRunDate),
+      nextRunDate,
+      anchorDay: anchorDayFor(nextRunDate),
     },
   });
 }
@@ -60,13 +59,16 @@ export async function updateRecurring(
   data: { amount?: number; description?: string; frequency?: string; nextRunDate?: string; active?: boolean }
 ) {
   await getRecurring(userId, id);
+  // Moving the next run re-anchors the rule to that date's day of month.
+  const nextRunDate = data.nextRunDate ? new Date(data.nextRunDate) : undefined;
   return prisma.recurringTransaction.update({
     where: { id },
     data: {
       amount: data.amount,
       description: data.description,
       frequency: data.frequency as never,
-      nextRunDate: data.nextRunDate ? new Date(data.nextRunDate) : undefined,
+      nextRunDate,
+      anchorDay: nextRunDate ? anchorDayFor(nextRunDate) : undefined,
       active: data.active,
     },
   });
@@ -102,6 +104,8 @@ export async function runDueRecurringTransactions(userId: string) {
           type: recurring.type,
           amount: recurring.amount,
           description: recurring.description ?? undefined,
+          // The occurrence's own date, not the time the run happened.
+          date: recurring.nextRunDate,
         },
       });
 
@@ -112,7 +116,7 @@ export async function runDueRecurringTransactions(userId: string) {
 
       await tx.recurringTransaction.update({
         where: { id: recurring.id },
-        data: { nextRunDate: advance(recurring.nextRunDate, recurring.frequency) },
+        data: { nextRunDate: nextOccurrence(recurring.nextRunDate, recurring.frequency, recurring.anchorDay) },
       });
 
       return txn;
