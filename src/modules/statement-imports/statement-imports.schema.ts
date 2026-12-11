@@ -4,6 +4,8 @@ export const parseStatementSchema = z.object({
   body: z.object({
     accountId: z.string().uuid(),
     method: z.enum(["auto", "claude", "local"]).optional(),
+    // The user's IANA time zone (e.g. Africa/Johannesburg), for duplicate detection.
+    timeZone: z.string().max(64).optional(),
   }),
   params: z.object({}).optional(),
   query: z.object({}).optional(),

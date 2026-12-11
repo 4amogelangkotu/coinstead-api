@@ -11,13 +11,14 @@ export async function parseStatementHandler(req: Request, res: Response) {
     throw new ApiError(400, "A PDF or CSV file is required (multipart field name: file)");
   }
 
-  const { accountId, method } = req.body;
+  const { accountId, method, timeZone } = req.body;
   const result = await statementImportsService.parseStatement(
     req.user!.sub,
     accountId,
     req.file.buffer,
     req.file.originalname,
-    method
+    method,
+    timeZone
   );
   res.json(result);
 }

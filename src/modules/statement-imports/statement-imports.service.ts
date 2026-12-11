@@ -7,6 +7,7 @@ import { ApiError } from "../../utils/ApiError";
 import { accountBalanceDelta } from "../../utils/accountLiability";
 import { extractTransactionsLocally, type LocalExtractedTransaction } from "./local-parser";
 import { extractTransactionsFromCsv } from "./csv-parser";
+import { isValidTimeZone, markDuplicates } from "./duplicates";
 
 export type StatementParseMethod = "auto" | "claude" | "local";
 
@@ -235,8 +236,13 @@ export async function parseStatement(
   accountId: string,
   fileBuffer: Buffer,
   originalFilename: string,
-  method: StatementParseMethod = "auto"
+  method: StatementParseMethod = "auto",
+  // The user's IANA time zone, for matching hand-entered transactions to
+  // statement dates (see duplicates.ts). Older clients send none: UTC.
+  timeZone = "UTC"
 ): Promise<{ accountId: string; method: "claude" | "local"; transactions: StatementTransactionPreview[] }> {
+  if (!isValidTimeZone(timeZone)) throw new ApiError(400, `Unknown time zone: "${timeZone}"`);
+
   const account = await prisma.account.findFirst({ where: { id: accountId, userId } });
   if (!account) throw new ApiError(404, "Account not found");
 
@@ -276,22 +282,23 @@ export async function parseStatement(
   const timestamps = extracted.map((t) => new Date(t.date).getTime()).filter((t) => !Number.isNaN(t));
   const rangeStart = new Date(Math.min(...timestamps));
   const rangeEnd = new Date(Math.max(...timestamps));
-  rangeStart.setDate(rangeStart.getDate() - 1);
-  rangeEnd.setDate(rangeEnd.getDate() + 1);
+  // Two days either side covers every time zone's offset from UTC.
+  rangeStart.setUTCDate(rangeStart.getUTCDate() - 2);
+  rangeEnd.setUTCDate(rangeEnd.getUTCDate() + 2);
 
   const existingTransactions = await prisma.transaction.findMany({
     where: { userId, accountId, date: { gte: rangeStart, lte: rangeEnd } },
+    orderBy: { date: "asc" },
   });
 
-  function findsDuplicate(day: string, amount: number, type: string) {
-    return existingTransactions.some(
-      (e) => e.date.toISOString().slice(0, 10) === day && Number(e.amount) === amount && e.type === type
-    );
-  }
+  const duplicateFlags = markDuplicates(
+    extracted.map((t) => ({ day: t.date.slice(0, 10), amount: t.amount, type: t.type })),
+    existingTransactions,
+    timeZone
+  );
 
-  const preview: StatementTransactionPreview[] = extracted.map((t) => {
+  const preview: StatementTransactionPreview[] = extracted.map((t, index) => {
     const category = t.suggestedCategory ? categoryByName.get(t.suggestedCategory.toLowerCase()) : undefined;
-    const day = t.date.slice(0, 10);
     return {
       date: toIsoDate(t.date),
       description: t.description,
@@ -302,7 +309,7 @@ export async function parseStatement(
       // the frontend shows this as a pending new category, created on commit.
       categoryName: category?.name ?? t.suggestedCategory ?? null,
       isNewCategory: !category && Boolean(t.suggestedCategory),
-      isDuplicate: findsDuplicate(day, t.amount, t.type),
+      isDuplicate: duplicateFlags[index],
     };
   });
 

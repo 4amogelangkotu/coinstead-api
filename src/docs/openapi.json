@@ -285,7 +285,7 @@
           "categoryId": { "type": "string", "format": "uuid", "nullable": true },
           "categoryName": { "type": "string", "nullable": true, "description": "Set even when categoryId is null — a suggested new category name to be created on commit." },
           "isNewCategory": { "type": "boolean", "description": "True when categoryName doesn't match an existing category and will be created on commit." },
-          "isDuplicate": { "type": "boolean" }
+          "isDuplicate": { "type": "boolean", "description": "An existing transaction on this account has the same calendar day, amount and type. Each existing transaction flags at most one row." }
         }
       },
       "StatementParseResult": {
@@ -1349,7 +1349,8 @@
                 "properties": {
                   "file": { "type": "string", "format": "binary", "description": "PDF or CSV file, max 4MB" },
                   "accountId": { "type": "string", "format": "uuid" },
-                  "method": { "type": "string", "enum": ["auto", "claude", "local"] }
+                  "method": { "type": "string", "enum": ["auto", "claude", "local"] },
+                  "timeZone": { "type": "string", "example": "Africa/Johannesburg", "description": "The user's IANA time zone. Transactions added at a time of day are matched to statement dates by their date in this zone; defaults to UTC. An unknown zone is a 400." }
                 }
               }
             }
