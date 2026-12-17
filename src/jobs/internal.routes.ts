@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextFunction, Request, Response, Router } from "express";
 import { runDueRecurringTransactions } from "../modules/recurring/recurring.service";
 import { asyncHandler } from "../utils/asyncHandler";
+import { pruneRateLimitBuckets } from "../middleware/rateLimit";
 import { keepDatabaseAwake } from "./keepDatabaseAwake";
 
 // Routes called by the schedules in vercel.json, which send
@@ -28,13 +29,21 @@ function requireCronSecret(req: Request, res: Response, next: NextFunction) {
 
 export const internalRouter = Router();
 
-// Daily: stops Supabase's free plan pausing the project after a quiet week.
+// Daily: stops Supabase's free plan pausing the project after a quiet week, and
+// deletes rate-limit counts that ended more than a day ago. A failed prune
+// (such as before the rate-limit migration is applied) never fails the keep-alive.
 internalRouter.post(
   "/internal/keep-alive",
   requireCronSecret,
   asyncHandler(async (_req, res) => {
     const { users } = await keepDatabaseAwake();
     console.log(`keep-alive: database awake, ${users} users`);
+    try {
+      const pruned = await pruneRateLimitBuckets();
+      console.log(`keep-alive: pruned ${pruned} old rate-limit counts`);
+    } catch (err) {
+      console.error("keep-alive: rate-limit prune failed:", err);
+    }
     res.json({ status: "ok" });
   })
 );

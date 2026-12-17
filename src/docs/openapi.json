@@ -324,6 +324,13 @@
       "Unauthorized": {
         "description": "Missing or invalid bearer token",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "TooManyRequests": {
+        "description": "Too many attempts in the current window, e.g. \"Too many attempts. Try again in 15 minutes.\"",
+        "headers": {
+          "Retry-After": { "description": "Seconds until the window ends", "schema": { "type": "integer" } }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
       }
     }
   },
@@ -332,6 +339,7 @@
       "post": {
         "tags": ["Auth"],
         "summary": "Register a new user",
+        "description": "Rate limited to 10 sign-ups per IP address per hour.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -354,7 +362,8 @@
             "description": "User created",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" }
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
@@ -362,6 +371,7 @@
       "post": {
         "tags": ["Auth"],
         "summary": "Log in",
+        "description": "Rate limited to 30 attempts per IP address and 10 per email in 15 minutes, successful logins included.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -384,7 +394,8 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthResponse" } } }
           },
           "400": { "$ref": "#/components/responses/ValidationError" },
-          "401": { "$ref": "#/components/responses/Unauthorized" }
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "429": { "$ref": "#/components/responses/TooManyRequests" }
         }
       }
     },
