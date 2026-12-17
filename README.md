@@ -1,6 +1,6 @@
 # Coinstead API
 
-A REST API for personal budgeting: accounts, transactions, categories, budgets, recurring transactions, and spending reports — with multi-user JWT authentication.
+The API behind Coinstead, a household money app: accounts and transfers, transactions and categories, budgets, savings goals, recurring transactions that run on their own, shopping lists, spending reports, and bank statement import (PDF or CSV) with category rules. Multi-user, with JWT authentication.
 
 ## Stack
 
@@ -8,7 +8,8 @@ A REST API for personal budgeting: accounts, transactions, categories, budgets, 
 - PostgreSQL via Prisma ORM, hosted on [Supabase](https://supabase.com)
 - JWT auth (jsonwebtoken + bcrypt)
 - Zod for request validation
-- PDF statement import: local heuristic parser (`unpdf`, no external calls) with an optional Claude API (`@anthropic-ai/sdk`) upgrade path
+- Statement import: CSV parser and local PDF parser (`unpdf`), neither making external calls, with an optional Claude API (`@anthropic-ai/sdk`) upgrade path
+- Vitest for unit and integration tests
 - Deployed on [Vercel](https://vercel.com) as a Node.js Function (Express detected automatically)
 
 ## Getting started
@@ -21,6 +22,8 @@ npm run dev
 ```
 
 `ANTHROPIC_API_KEY` is optional — statement import works without it using the local parser (see below).
+
+**Mind which database `.env` points at.** If it holds the production Supabase connection strings, `npm run dev` reads and writes real data, and `npm run prisma:migrate` (`prisma migrate dev`) runs against production and can offer to reset it. Use a separate development database for `migrate dev`; apply migrations to production only with `npx prisma migrate deploy`.
 
 The API listens on `PORT` (default `3000`) and is mounted under `/api/v1`.
 
@@ -37,12 +40,19 @@ Both are wired up in `prisma/schema.prisma`. See `.env.example` for the exact fo
 
 ```
 src/
-  config/      env + Prisma client setup
+  config/      env, Prisma client, CORS and Anthropic client setup
+  jobs/        routes the Vercel schedules call (recurring runs, keep-alive)
   middleware/  auth guard, request validation, error handling
   modules/     one folder per domain (routes, controller, service, schema)
   routes/      aggregates all module routers
+  utils/       shared rules: liability signs, financial months, recurrence dates
+  docs/        openapi.json, served at /docs
 prisma/
   schema.prisma
+  migrations/
+test/
+  unit/        pure logic, no database
+  integration/ the real app against a throwaway Postgres
 ```
 
 ## Auth
@@ -53,35 +63,56 @@ All endpoints except `/api/v1/auth/register` and `/api/v1/auth/login` require:
 Authorization: Bearer <token>
 ```
 
+Tokens expire after `JWT_EXPIRES_IN` (default `1d`) and can be revoked early. Each user has a `tokenVersion`, carried in every token as `ver`; `requireAuth` refuses a token whose version no longer matches ("This session has been signed out"). Changing the password or calling `POST /users/me/sign-out-everywhere` raises the version, signing out every session at once; a password change returns a fresh token for the caller. Tokens without `ver`, issued before this existed, count as version 0. A 401 on a signed-in request always means the session has ended: a wrong current password on a password change is a 400.
+
 ## Endpoints
 
-| Resource | Base path |
+All paths below are under `/api/v1`. `/docs` serves the full OpenAPI reference (`/docs.json` for the raw spec).
+
+| Resource | Routes |
 | --- | --- |
-| Auth | `POST /api/v1/auth/register`, `POST /api/v1/auth/login` |
-| Current user | `GET /api/v1/users/me` |
-| Accounts | `GET/POST /api/v1/accounts`, `GET/PATCH/DELETE /api/v1/accounts/:id` |
-| Categories | `GET/POST /api/v1/categories`, `GET/PATCH/DELETE /api/v1/categories/:id` |
-| Transactions | `GET/POST /api/v1/transactions`, `GET/PATCH/DELETE /api/v1/transactions/:id` |
-| Budgets | `GET/POST /api/v1/budgets` (includes spend progress), `GET/PATCH/DELETE /api/v1/budgets/:id` |
-| Recurring transactions | `GET/POST /api/v1/recurring-transactions`, `GET/PATCH/DELETE /api/v1/recurring-transactions/:id`, `POST /api/v1/recurring-transactions/run` |
-| Reports | `GET /api/v1/reports/spend-by-category`, `GET /api/v1/reports/monthly-summary`, `GET /api/v1/reports/net-worth` |
-| Statement imports | `GET /api/v1/statement-imports/capabilities`, `POST /api/v1/statement-imports/parse` (multipart PDF upload, preview only), `POST /api/v1/statement-imports/commit` (creates the reviewed transactions) |
+| Auth | `POST /auth/register`, `POST /auth/login` |
+| Current user | `GET/PATCH /users/me`, `POST /users/me/change-password`, `POST /users/me/sign-out-everywhere`, `GET /users/me/export` (everything you own, as JSON) |
+| Accounts | `GET/POST /accounts`, `GET/PATCH/DELETE /accounts/:id` |
+| Categories | `GET/POST /categories`, `GET/PATCH/DELETE /categories/:id` |
+| Category rules | `GET/POST /category-rules`, `PATCH/DELETE /category-rules/:id`, `POST /category-rules/generate-from-history` |
+| Transactions | `GET/POST /transactions`, `GET/PATCH/DELETE /transactions/:id`, `POST /transactions/transfer` |
+| Budgets | `GET/POST /budgets` (the list includes spend for the current period), `GET/PATCH/DELETE /budgets/:id` |
+| Savings goals | `GET/POST /savings-goals`, `GET/PATCH/DELETE /savings-goals/:id` |
+| Recurring transactions | `GET/POST /recurring-transactions`, `GET/PATCH/DELETE /recurring-transactions/:id`, `POST /recurring-transactions/run` |
+| Shopping lists | `GET/POST /shopping-lists`, `GET/PATCH/DELETE /shopping-lists/:id`, `POST /shopping-lists/:id/items`, `PATCH/DELETE /shopping-lists/:id/items/:itemId`, `POST /shopping-lists/:id/items/clear-checked` |
+| Reports | `GET /reports/spend-by-category`, `GET /reports/monthly-summary`, `GET /reports/net-worth` |
+| Statement imports | `GET /statement-imports/capabilities`, `POST /statement-imports/parse` (PDF or CSV upload, preview only), `POST /statement-imports/commit` (saves the reviewed rows) |
 
-`POST /api/v1/recurring-transactions/run` materializes any due recurring transactions into real transactions and advances their next run date — call it from a scheduled job (e.g. a daily cron).
+Due recurring rules run on their own every hour (see Deployment). `POST /recurring-transactions/run` runs the caller's due rules straight away; it is safe to call while a scheduled run is in progress.
 
-### Statement import (PDF → transactions)
+### Statement import (PDF or CSV → transactions)
 
-Two extraction methods, selected per request via the `method` field (`"auto"` | `"claude"` | `"local"`, default `"auto"`):
+Upload a PDF or CSV bank statement (max 4MB, kept under Vercel's 4.5MB request body limit), review the preview, then commit the rows you want. The file type is decided by its extension.
 
-- **`local`** (default when `ANTHROPIC_API_KEY` is unset) — `src/modules/statement-imports/local-parser.ts` extracts text with `unpdf` (chosen specifically because it has zero dependencies and works in serverless/edge runtimes — `pdf-parse`, tried first, pulls in `pdfjs-dist`'s canvas/`DOMMatrix` polyfills that crash on Vercel's Node runtime) and matches transaction lines with regex against common date formats (`DD/MM/YYYY`, `YYYY-MM-DD`, `DD Mon YYYY`) and amounts (requires 2 decimal places). If a line has two money-like values, the last is treated as a running balance column and skipped. Category suggestions are a plain case-insensitive substring match against your existing category names. **Nothing leaves your server.** This is a best-effort heuristic — statement layouts vary a lot, so extraction quality depends on the source PDF.
-- **`claude`** — sends the PDF to Claude (`claude-opus-5`) for extraction with real language understanding, including smarter category matching. Requires `ANTHROPIC_API_KEY` in `.env` (get one at [console.anthropic.com](https://console.anthropic.com)); requesting it without a key configured returns `400`. The statement content is sent to Anthropic's API — be mindful of this for sensitive financial documents.
-- **`auto`** — uses `claude` if `ANTHROPIC_API_KEY` is configured, otherwise falls back to `local`.
+**CSV.** Rows are read straight from the columns, so no extraction step is needed. The header row is matched case-insensitively against common names: a date column (`Date`, `Transaction Date`, `Posting Date`, …), a description column (`Description`, `Narrative`, `Details`, `Reference`, …), and either one signed `Amount` column (an optional `Type` column with `CR`/`DR`, `Credit`/`Debit` overrides the sign) or separate `Debit`/`Credit` (`Money Out`/`Money In`) columns. Dates may be `YYYY-MM-DD`, `YYYYMMDD`, `DD/MM/YYYY` or `MM/DD/YYYY`: when a two-number date is ambiguous, the whole file is read the way any unambiguous row proves, and day-month-year otherwise. Amounts may carry currency symbols, thousands separators or accounting-style `(brackets)`. Parser: `src/modules/statement-imports/csv-parser.ts`.
+
+**PDF.** Two extraction methods, chosen per request with the `method` field (`"auto"` | `"claude"` | `"local"`, default `"auto"`):
+
+- **`local`**: `src/modules/statement-imports/local-parser.ts` extracts the text with `unpdf` (no dependencies, so it runs on Vercel; `pdf-parse` crashed there) and matches lines that start with a date (`DD/MM/YYYY`, `YYYY-MM-DD`, `DD Mon YYYY`) and contain an amount with two decimals. With two amounts on a line, the last is taken as a running balance and the one before it as the transaction. Opening/closing balance and total lines are skipped. **Nothing leaves your server.** It is a heuristic, so results depend on the statement's layout.
+- **`claude`**: sends the PDF to Claude (`claude-opus-5`) for extraction and categorisation. Needs `ANTHROPIC_API_KEY`; asking for it without a key returns `400`. The statement is sent to Anthropic's API, so mind this for sensitive documents.
+- **`auto`**: `claude` when `ANTHROPIC_API_KEY` is set, otherwise `local`. For a CSV, `claude` only suggests categories (one small call); if that call fails, the local suggestions are used.
+
+**Category suggestions.** Your category rules (below) come first, whatever the method. After that, `local` suggests an existing category whose name appears in the description, then falls back to a built-in keyword list (Woolworths → Groceries, Uber → Transport, Netflix → Subscriptions, salary → Salary, …). `claude` uses Claude's suggestion; for a CSV, the local suggestions fill any row Claude leaves blank. A suggested name that isn't one of your categories yet is created when you commit.
+
+**Duplicates.** Each preview row has `isDuplicate: true` when a transaction already on that account has the same calendar day, amount (to the cent) and type; the web app leaves those rows unticked. The parse request may send the user's IANA time zone as `timeZone` (default UTC): transactions saved with a time of day, such as ones added by hand, are matched by their date in that zone, while date-only values (stored as midnight UTC) keep their own day. Each existing transaction flags at most one row, so two identical coffees with one already recorded flag only one. Code: `src/modules/statement-imports/duplicates.ts`.
 
 Flow:
 
-1. `GET /statement-imports/capabilities` — returns `{ aiAvailable: boolean }` so a client can decide whether to offer the Claude option.
-2. `POST /statement-imports/parse` — multipart form with `accountId`, optional `method`, and a PDF `file` (max 4MB — kept under Vercel's 4.5MB request body limit; raise it if self-hosting elsewhere). Response is a **preview only** (includes which `method` actually ran) — nothing is saved. Each row is flagged `isDuplicate: true` if an existing transaction on the same account matches by date + amount + type.
-3. `POST /statement-imports/commit` — takes `accountId` and the (client-reviewed/edited) `transactions` array and creates them in a single transaction, updating the account balance.
+1. `GET /statement-imports/capabilities` returns `{ aiAvailable: boolean }`, so a client can decide whether to offer the Claude option.
+2. `POST /statement-imports/parse`: multipart form with `accountId`, the `file`, and optional `method` and `timeZone`. Returns a preview (including the `method` that ran); nothing is saved.
+3. `POST /statement-imports/commit`: takes `accountId` and the reviewed `transactions`, creates them in one database transaction, creates any new categories, and updates the account balance.
+
+### Category rules
+
+A category rule says "a description containing this keyword belongs in that category", for example `Woolworths` → Groceries. Rules are matched case-insensitively as substrings, apply to every statement import whatever the method, and beat every other suggestion; if several match, the oldest rule wins. Keywords are unique per user, ignoring case.
+
+`POST /category-rules/generate-from-history` proposes rules from transactions you have already categorised: it takes the words in their descriptions (at least 3 letters, minus common filler words and your category names), and creates a rule for each word that appears at least twice and always in the same category, most frequent first. Words that already have a rule are skipped. It returns `{ created, rules }`. Code: `src/modules/category-rules/category-rules.service.ts`.
 
 ## Testing
 
@@ -100,9 +131,9 @@ Known bugs are pinned as `it.fails` (asserting the correct behaviour, expected t
 
 ## Deployment
 
-Live at `https://coinstead-api.vercel.app` (Vercel auto-detects Express and deploys `src/app.ts` — which has both a named and default export — as a single Node.js Function; no `vercel.json` rewrites needed). `vercel.json` sets `maxDuration: 60` in case Claude-assisted parsing runs long, and declares the schedules below. Production env vars (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CRON_SECRET`) are set via `vercel env add`; `ANTHROPIC_API_KEY` is left unset, same as local, so it runs on the local parser only.
+Live at `https://coinstead-api.vercel.app` (Vercel auto-detects Express and deploys `src/app.ts` — which has both a named and default export — as a single Node.js Function; no `vercel.json` rewrites needed). `vercel.json` sets `maxDuration: 60` in case Claude-assisted parsing runs long, and declares the schedules below. Production env vars (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `CRON_SECRET`) are set via `vercel env add`; `ANTHROPIC_API_KEY` is left unset, same as local, so it runs on the local parser only. `package.json`'s `postinstall` runs `prisma generate` so the client exists before the function bundles.
 
-Browsers may call the API only from the web app's origins: `coinstead-web.vercel.app`, the old `personal-budgeting-web.vercel.app`, this team's Vercel deployment and preview URLs, and `localhost` (see `src/config/cors.ts`). Add others, such as a custom domain, with `CORS_ALLOWED_ORIGINS` (comma-separated). Requests without an `Origin` header, such as curl and the scheduler, are unaffected. `package.json`'s `postinstall` runs `prisma generate` so the client exists before the function bundles.
+Browsers may call the API only from the web app's origins: `coinstead-web.vercel.app`, the old `personal-budgeting-web.vercel.app`, this team's Vercel deployment and preview URLs, and `localhost` (see `src/config/cors.ts`). Add others, such as a custom domain, with `CORS_ALLOWED_ORIGINS` (comma-separated). Requests without an `Origin` header, such as curl and the scheduler, are unaffected.
 
 The GitHub repo is connected to the Vercel project: pushes to `main` deploy to production, and pushes to other branches build a preview. `vercel --prod` still works for a manual deploy. Database migrations do not run on deploy; run them deliberately against production.
 
@@ -117,7 +148,7 @@ Do not add an `api/` folder to this repo: Vercel would route every `/api/*` requ
 
 ## Roadmap ideas
 
-- Automated scheduler to call the recurring-transactions run endpoint
 - Pagination on more list endpoints
-- Shared/household budgets across multiple users
-- Currency support beyond a single implicit currency
+- Shared household budgets across multiple users
+- Accounts in different currencies (today each user has one currency, used for display)
+- Matching transfers that appear on bank statements, so importing both sides doesn't double-count them
