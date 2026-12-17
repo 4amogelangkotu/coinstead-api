@@ -265,3 +265,12 @@ model ShoppingListItem {
 
   @@index([listId])
 }
+
+// Fixed-window request counts for rate limiting, one row per key such as
+// "login-ip:203.0.113.7" (see src/middleware/rateLimit.ts). Rows are pruned
+// daily by the keep-alive schedule.
+model RateLimitBucket {
+  key         String   @id
+  count       Int
+  windowStart DateTime
+}

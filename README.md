@@ -65,6 +65,19 @@ Authorization: Bearer <token>
 
 Tokens expire after `JWT_EXPIRES_IN` (default `1d`) and can be revoked early. Each user has a `tokenVersion`, carried in every token as `ver`; `requireAuth` refuses a token whose version no longer matches ("This session has been signed out"). Changing the password or calling `POST /users/me/sign-out-everywhere` raises the version, signing out every session at once; a password change returns a fresh token for the caller. Tokens without `ver`, issued before this existed, count as version 0. A 401 on a signed-in request always means the session has ended: a wrong current password on a password change is a 400.
 
+### Rate limiting
+
+Login and registration are rate limited to slow down password guessing:
+
+| Route | Limit |
+| --- | --- |
+| `POST /auth/login` | 30 attempts per IP address and 10 per email in 15 minutes (successful logins count too) |
+| `POST /auth/register` | 10 sign-ups per IP address per hour |
+
+Over the limit, the API answers `429` with a `Retry-After` header and a message such as "Too many attempts. Try again in 15 minutes." Requests that fail validation are not counted.
+
+The counts live in Postgres (`RateLimitBucket`, one row per key, updated in a single atomic statement), because on Vercel several function instances run at once and a counter in memory would start from zero on each. The caller's IP comes from Vercel's `x-vercel-forwarded-for`/`x-real-ip` headers, which Vercel overwrites so clients can't fake them; off Vercel the socket address is used. If the count can't be read, for example before the migration has been applied, the request is let through and the error logged, so a database problem never locks everyone out. Code: `src/middleware/rateLimit.ts`; the limits are in `src/modules/auth/auth.routes.ts`.
+
 ## Endpoints
 
 All paths below are under `/api/v1`. `/docs` serves the full OpenAPI reference (`/docs.json` for the raw spec).
@@ -140,7 +153,7 @@ The GitHub repo is connected to the Vercel project: pushes to `main` deploy to p
 Two schedules in `vercel.json` call routes in `src/jobs/internal.routes.ts`:
 
 - `run-recurring`, hourly: `POST /internal/run-recurring` runs every user's due recurring rules. Each missed occurrence is written (up to 400 per rule per run) and dated on its own occurrence date; TRANSFER rules write both legs. Overlapping runs, such as the schedule and the app's "Run due now" button, never write an occurrence twice.
-- `keep-alive`, daily at 06:00 Johannesburg time: `POST /internal/keep-alive` counts users and writes nothing. Supabase's free plan pauses a project after about a week with no database activity; this stops that.
+- `keep-alive`, daily at 06:00 Johannesburg time: `POST /internal/keep-alive` counts users, which stops Supabase's free plan pausing the project after about a week with no database activity. It also deletes rate-limit counts whose window started more than a day ago; a failed clean-up never fails the keep-alive.
 
 Both routes check `Authorization: Bearer $CRON_SECRET` (a Sensitive production env var, sent by Vercel's scheduler) and refuse everything if that is unset.
 
